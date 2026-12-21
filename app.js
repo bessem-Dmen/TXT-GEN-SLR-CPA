@@ -1,0 +1,810 @@
+let employees = [];
+let currentTxt = "";
+let sortDirection = {};
+
+// ==========================================
+// FORMAT CPA : LARGEURS FIXES
+// Les largeurs de ligne (220 / 320 / 100) et la structure des champs
+// proviennent de la spécification CPA. Ne pas modifier sans la relire.
+// ==========================================
+const CPA = {
+    HEADER_PREFIX: "VIRM00401001",
+    HEADER_LINE: 220,
+    DETAIL_LINE: 320,
+    FOOTER_LINE: 100,
+    FOOTER: "FVIR",
+    EOL: "\r\n",
+    W: {
+        headerKey: 36,     // préfixe (12) + compte (20) = 32, complété à 36
+        societe: 50,
+        adresseSociete: 70,
+        date: 8,           // AAAAMMJJ
+        reference: 3,
+        nbLignes: 6,
+        total: 16,         // centimes, zéros à gauche
+        detailKey: 35,     // N°(6) + Mois(4) + Sens(1) + RIB(20) = 31, complété à 35
+        numero: 6,
+        mois: 4,           // MMAA
+        sens: 1,
+        rib: 20,
+        nom: 50,
+        adresse: 70,
+        montant: 15,       // centimes, zéros à gauche
+        motif: 15,
+        compte: 20
+    }
+};
+
+const EXCEL_COLUMNS = ["N°", "Mois", "Sens", "RIB", "Nom", "Adresse", "Montant", "Motif"];
+
+// ==========================================
+// PARAMÈTRES SOCIÉTÉ (localStorage, jamais dans le code source)
+// ==========================================
+const SETTINGS_KEY = "cpaSettings";
+const SETTINGS_FIELDS = [
+    "compte", "societe", "reference", "dateVirement", "adresseSociete",
+    "emailSociete", "rcSociete", "nifSociete", "artSociete", "nisSociete"
+];
+
+function loadSettings() {
+    let saved = {};
+    try {
+        saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
+    } catch (e) {
+        saved = {};
+    }
+    SETTINGS_FIELDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (el && saved[id] !== undefined && saved[id] !== "") {
+            el.value = saved[id];
+        }
+    });
+}
+
+function saveSettings() {
+    const data = {};
+    SETTINGS_FIELDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) data[id] = el.value;
+    });
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(data));
+    const status = document.getElementById("settingsStatus");
+    if (status) {
+        status.textContent = "Paramètres enregistrés sur cet appareil.";
+        setTimeout(() => { status.textContent = ""; }, 2500);
+    }
+}
+
+function resetSettings() {
+    if (!confirm("Effacer les paramètres société enregistrés sur cet appareil ?")) return;
+    localStorage.removeItem(SETTINGS_KEY);
+    SETTINGS_FIELDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+    });
+    document.getElementById("reference").value = "1";
+    document.getElementById("dateVirement").value = todayLocalISO();
+    updateDashboard();
+}
+
+// ==========================================
+// GESTION DU DROP ET DE L'IMPORT EXCEL
+// ==========================================
+const dropZone = document.getElementById("dropZone");
+
+dropZone.addEventListener("click", () => {
+    document.getElementById("excelFile").click();
+});
+
+dropZone.addEventListener("dragover", e => {
+    e.preventDefault();
+    dropZone.classList.add("dragover");
+});
+
+dropZone.addEventListener("dragleave", () => {
+    dropZone.classList.remove("dragover");
+});
+
+dropZone.addEventListener("drop", e => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    const file = e.dataTransfer.files[0];
+    if (file) {
+        loadExcelFile(file);
+    }
+});
+
+document.getElementById("excelFile").addEventListener("change", e => {
+    const file = e.target.files[0];
+    if (file) loadExcelFile(file);
+    e.target.value = "";
+});
+document.getElementById("generateBtn").addEventListener("click", downloadTxt);
+document.getElementById("previewBtn").addEventListener("click", previewTxt);
+document.getElementById("clearBtn").addEventListener("click", clearApp);
+document.getElementById("themeToggle").addEventListener("click", toggleTheme);
+document.getElementById("searchInput").addEventListener("input", filterTable);
+document.getElementById("downloadTemplateBtn").addEventListener("click", downloadTemplate);
+document.getElementById("clearHistoryBtn").addEventListener("click", clearHistory);
+document.getElementById("saveSettingsBtn").addEventListener("click", saveSettings);
+document.getElementById("resetSettingsBtn").addEventListener("click", resetSettings);
+document.getElementById("reference").addEventListener("input", updateDashboard);
+document.getElementById("dateVirement").addEventListener("input", updateDashboard);
+
+window.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("dateVirement").value = todayLocalISO();
+    loadSettings();
+    // La date de virement n'est pas conservée d'une session à l'autre.
+    document.getElementById("dateVirement").value = todayLocalISO();
+    updateDashboard();
+    loadHistory();
+
+    document.getElementById("pdfBtn").addEventListener("click", exportBorderauPDF);
+});
+
+// ==========================================
+// OUTILS
+// ==========================================
+function todayLocalISO() {
+    const d = new Date();
+    const p = n => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function escapeHtml(value) {
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+// Le fichier CPA est en largeur fixe : un caractère = un octet.
+// On retire donc les accents et tout caractère hors ASCII imprimable.
+function normalizeText(value) {
+    return String(value ?? "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^\x20-\x7E]/g, " ")
+        .replace(/\s+/g, " ")
+        .toUpperCase()
+        .trim();
+}
+
+function digitsOf(value) {
+    return String(value ?? "").replace(/[\s\u00a0]/g, "");
+}
+
+// Accepte 1500, "1500", "1500.50", "1500,50", "1 500,50". Retourne null si invalide.
+function parseAmount(value) {
+    if (typeof value === "number") {
+        return Number.isFinite(value) ? value : null;
+    }
+    const cleaned = String(value ?? "").replace(/[\s\u00a0]/g, "").replace(",", ".");
+    if (cleaned === "" || !/^\d+(\.\d+)?$/.test(cleaned)) return null;
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : null;
+}
+
+function sumAmounts(list) {
+    let totalCents = 0;
+    list.forEach(emp => {
+        const amount = parseAmount(emp["Montant"]);
+        if (amount !== null) totalCents += Math.round(amount * 100);
+    });
+    return totalCents / 100;
+}
+
+function padRight(value, length) {
+    return String(value ?? "").padEnd(length, " ");
+}
+
+function formatAmount(value, length) {
+    const amount = Math.round(Number(value) * 100);
+
+    if (!Number.isSafeInteger(amount) || amount < 0) {
+        throw new Error("Montant invalide : " + value);
+    }
+
+    const amountText = String(amount);
+    if (amountText.length > length) {
+        throw new Error(`Le montant ${value} dépasse la limite de ${length} caractères.`);
+    }
+
+    return amountText.padStart(length, "0");
+}
+
+// ==========================================
+// VALIDATION
+// Aucune troncature silencieuse : toute valeur hors format est une erreur.
+// ==========================================
+function validateHeader() {
+    const errors = [];
+    const W = CPA.W;
+
+    const compte = digitsOf(document.getElementById("compte").value);
+    if (!new RegExp(`^\\d{${W.compte}}$`).test(compte)) {
+        errors.push(`Compte CPA : ${W.compte} chiffres attendus (${compte.length} saisis).`);
+    }
+
+    const societe = normalizeText(document.getElementById("societe").value);
+    if (societe === "") errors.push("Société : champ obligatoire.");
+    if (societe.length > W.societe) errors.push(`Société : ${W.societe} caractères maximum (${societe.length}).`);
+
+    const adresse = normalizeText(document.getElementById("adresseSociete").value);
+    if (adresse.length > W.adresseSociete) errors.push(`Adresse société : ${W.adresseSociete} caractères maximum (${adresse.length}).`);
+
+    const rawDate = document.getElementById("dateVirement").value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) errors.push("Date de virement : obligatoire.");
+
+    const ref = Number(document.getElementById("reference").value);
+    if (!Number.isInteger(ref) || ref < 1 || ref > 999) errors.push("Référence : entier entre 1 et 999.");
+
+    return {
+        errors,
+        header: {
+            compte,
+            societe,
+            adresse,
+            date: rawDate.replaceAll("-", ""),
+            reference: String(ref).padStart(W.reference, "0")
+        }
+    };
+}
+
+function validateRow(emp, lineNumber) {
+    const errors = [];
+    const W = CPA.W;
+    const err = (champ, message) => errors.push(`Ligne ${lineNumber} – ${champ} : ${message}`);
+
+    const digitField = (champ, value, width, label) => {
+        const s = digitsOf(value);
+        if (s === "") { err(label, "champ obligatoire."); return ""; }
+        if (!/^\d+$/.test(s)) { err(label, `chiffres uniquement (« ${s} »).`); return ""; }
+        if (s.length > width) { err(label, `${width} chiffres maximum (« ${s} »).`); return ""; }
+        return s.padStart(width, "0");
+    };
+
+    const numero = digitField("N°", emp["N°"], W.numero, "N°");
+    const mois = digitField("Mois", emp["Mois"], W.mois, "Mois");
+    if (mois) {
+        const mm = Number(mois.slice(0, 2));
+        if (mm < 1 || mm > 12) err("Mois", `format MMAA attendu, mois « ${mois.slice(0, 2)} » invalide.`);
+    }
+    const sens = digitField("Sens", emp["Sens"], W.sens, "Sens");
+
+    let rib = "";
+    if (typeof emp["RIB"] === "number") {
+        err("RIB", "la cellule Excel est au format Nombre : Excel perd les zéros initiaux et les derniers chiffres. Mettez la colonne RIB au format Texte.");
+    } else {
+        rib = digitsOf(emp["RIB"]);
+        if (!new RegExp(`^\\d{${W.rib}}$`).test(rib)) {
+            err("RIB", `${W.rib} chiffres attendus (${rib.length} trouvés : « ${rib} »).`);
+        }
+    }
+
+    const nom = normalizeText(emp["Nom"]);
+    if (nom === "") err("Nom", "champ obligatoire.");
+    if (nom.length > W.nom) err("Nom", `${W.nom} caractères maximum (${nom.length}).`);
+
+    const adresse = normalizeText(emp["Adresse"]);
+    if (adresse.length > W.adresse) err("Adresse", `${W.adresse} caractères maximum (${adresse.length}).`);
+
+    const amount = parseAmount(emp["Montant"]);
+    if (amount === null) {
+        err("Montant", `valeur non numérique (« ${emp["Montant"]} »).`);
+    } else if (amount <= 0) {
+        err("Montant", "doit être strictement positif.");
+    } else if (String(Math.round(amount * 100)).length > W.montant) {
+        err("Montant", `dépasse la limite de ${W.montant} chiffres.`);
+    }
+
+    const motif = normalizeText(emp["Motif"]);
+    if (motif.length > W.motif) err("Motif", `${W.motif} caractères maximum (${motif.length}).`);
+
+    return {
+        errors,
+        row: { numero, mois, sens, rib, nom, adresse, montant: amount, motif }
+    };
+}
+
+function validateAll() {
+    const headerResult = validateHeader();
+    const errors = [...headerResult.errors];
+    const rows = [];
+
+    if (employees.length === 0) {
+        errors.push("Aucun employé chargé.");
+    }
+
+    const seenRib = new Map();
+    employees.forEach((emp, i) => {
+        const lineNumber = i + 2; // ligne Excel (1 = en-tête)
+        const r = validateRow(emp, lineNumber);
+        errors.push(...r.errors);
+        rows.push(r.row);
+        if (r.row.rib) {
+            if (seenRib.has(r.row.rib)) {
+                errors.push(`Ligne ${lineNumber} – RIB : doublon avec la ligne ${seenRib.get(r.row.rib)}.`);
+            } else {
+                seenRib.set(r.row.rib, lineNumber);
+            }
+        }
+    });
+
+    return { errors, rows, header: headerResult.header };
+}
+
+function showErrors(errors) {
+    const card = document.getElementById("errorsCard");
+    const list = document.getElementById("errorsList");
+    const count = document.getElementById("errorsCount");
+    if (!card || !list) return;
+
+    if (!errors || errors.length === 0) {
+        card.style.display = "none";
+        list.innerHTML = "";
+        return;
+    }
+    count.textContent = errors.length;
+    list.innerHTML = errors.map(e => `<li>${escapeHtml(e)}</li>`).join("");
+    card.style.display = "block";
+}
+
+// ==========================================
+// FONCTIONS MÉTIER (EXCEL & TXT)
+// ==========================================
+function loadExcelFile(file) {
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        let workbook;
+        try {
+            workbook = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
+        } catch (error) {
+            alert("Fichier Excel illisible : " + error.message);
+            return;
+        }
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        const raw = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+
+        // Normalisation des noms de colonnes (espaces parasites) et suppression des lignes vides.
+        const rows = raw
+            .map(r => {
+                const clean = {};
+                Object.keys(r).forEach(k => { clean[String(k).trim()] = r[k]; });
+                return clean;
+            })
+            .filter(r => EXCEL_COLUMNS.some(c => String(r[c] ?? "").trim() !== ""));
+
+        if (rows.length === 0) {
+            alert("La première feuille ne contient aucune ligne de données.");
+            return;
+        }
+
+        const missing = EXCEL_COLUMNS.filter(c => !(c in rows[0]));
+        if (missing.length > 0) {
+            alert("Colonnes manquantes dans le fichier Excel : " + missing.join(", ") +
+                  "\nTéléchargez le modèle pour obtenir la structure attendue.");
+            return;
+        }
+
+        employees = rows;
+        sortDirection = {};
+        currentTxt = "";
+        document.getElementById("previewCard").style.display = "none";
+
+        fillTable();
+        updateDashboard();
+        showErrors(validateAll().errors);
+    };
+    reader.readAsArrayBuffer(file);
+}
+
+function fillTable(list = employees) {
+    const tbody = document.querySelector("#employeeTable tbody");
+    tbody.innerHTML = list.map(emp => `
+        <tr>
+            <td>${escapeHtml(emp["N°"])}</td>
+            <td>${escapeHtml(emp["Mois"])}</td>
+            <td>${escapeHtml(emp["Sens"])}</td>
+            <td>${escapeHtml(emp["RIB"])}</td>
+            <td>${escapeHtml(emp["Nom"])}</td>
+            <td>${escapeHtml(emp["Adresse"])}</td>
+            <td>${escapeHtml(emp["Montant"])}</td>
+            <td>${escapeHtml(emp["Motif"])}</td>
+        </tr>`).join("");
+}
+
+function updateDashboard() {
+    const total = sumAmounts(employees);
+
+    document.getElementById("nbEmployes").innerText = employees.length;
+    document.getElementById("montantTotal").innerText = total.toLocaleString("fr-FR") + " DA";
+    document.getElementById("referenceView").innerText = String(document.getElementById("reference").value || "").padStart(3, "0");
+
+    const rawDate = document.getElementById("dateVirement").value;
+    const dateParts = rawDate.split("-");
+    const dateExec = dateParts.length === 3 ? dateParts[2] + "/" + dateParts[1] + "/" + dateParts[0] : "";
+
+    document.getElementById("dateView").innerText = dateExec;
+}
+
+function buildCPA() {
+    const { errors, rows, header } = validateAll();
+    showErrors(errors);
+    if (errors.length > 0) {
+        throw new Error(`${errors.length} erreur(s) bloquante(s). Corrigez le fichier Excel ou les paramètres (voir la liste des erreurs).`);
+    }
+
+    const W = CPA.W;
+    const total = rows.reduce((acc, r) => acc + Math.round(r.montant * 100), 0) / 100;
+
+    let txt = "";
+
+    const headerLine =
+        padRight(CPA.HEADER_PREFIX + header.compte, W.headerKey) +
+        padRight(header.societe, W.societe) +
+        padRight(header.adresse, W.adresseSociete) +
+        header.date +
+        header.reference +
+        String(rows.length).padStart(W.nbLignes, "0") +
+        formatAmount(total, W.total);
+    txt += fixLine(headerLine, CPA.HEADER_LINE, "en-tête") + CPA.EOL;
+
+    rows.forEach((r, i) => {
+        const line =
+            padRight(r.numero + r.mois + r.sens + r.rib, W.detailKey) +
+            padRight(r.nom, W.nom) +
+            padRight(r.adresse, W.adresse) +
+            formatAmount(r.montant, W.montant) +
+            padRight(r.motif, W.motif);
+        txt += fixLine(line, CPA.DETAIL_LINE, `détail ${i + 1}`) + CPA.EOL;
+    });
+
+    txt += fixLine(CPA.FOOTER, CPA.FOOTER_LINE, "fin");
+
+    return txt;
+}
+
+// Garde-fou : une ligne ne doit jamais dépasser la largeur fixée par la spécification.
+function fixLine(line, width, label) {
+    if (line.length > width) {
+        throw new Error(`Erreur interne : la ligne ${label} fait ${line.length} caractères (max ${width}).`);
+    }
+    return line.padEnd(width, " ");
+}
+
+function previewTxt() {
+    if (employees.length === 0) {
+        alert("Chargez un fichier Excel");
+        return;
+    }
+
+    try {
+        currentTxt = buildCPA();
+        document.getElementById("previewCard").style.display = "block";
+        document.getElementById("previewText").value = currentTxt;
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
+function downloadTxt() {
+    if (employees.length === 0) {
+        alert("Chargez un fichier Excel");
+        return;
+    }
+
+    try {
+        // Toujours reconstruire le TXT pour prendre en compte les dernières données.
+        currentTxt = buildCPA();
+    } catch (error) {
+        alert(error.message);
+        return;
+    }
+
+    const blob = new Blob([currentTxt], { type: "text/plain;charset=us-ascii" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "CPA_BANQUE.TXT";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+
+    saveHistory();
+}
+
+function clearApp() {
+    employees = [];
+    currentTxt = "";
+    sortDirection = {};
+    fillTable();
+    showErrors([]);
+    document.getElementById("previewCard").style.display = "none";
+    document.getElementById("searchInput").value = "";
+    updateDashboard();
+}
+
+function filterTable() {
+    const search = this.value.toLowerCase();
+    const filtered = employees.filter(emp =>
+        EXCEL_COLUMNS.some(c => String(emp[c] ?? "").toLowerCase().includes(search))
+    );
+    fillTable(filtered);
+}
+
+function toggleTheme() {
+    document.body.classList.toggle("dark");
+}
+
+function downloadTemplate() {
+    const ws = XLSX.utils.aoa_to_sheet([
+        EXCEL_COLUMNS,
+        ["000001", "1126", "1", "00400000000000000000", "NOM PRENOM", "CITE EXEMPLE SETIF", "10000", "SALAIRE 11/26"]
+    ]);
+
+    // Colonnes N°, Mois, Sens, RIB forcées en texte pour conserver les zéros initiaux.
+    ["A", "B", "C", "D"].forEach(col => {
+        const cell = ws[col + "2"];
+        if (cell) { cell.t = "s"; cell.z = "@"; }
+    });
+    ws["!cols"] = [{ wch: 8 }, { wch: 6 }, { wch: 5 }, { wch: 24 }, { wch: 30 }, { wch: 40 }, { wch: 12 }, { wch: 16 }];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "MODELE CPA");
+    XLSX.writeFile(wb, "MODELE_CPA.xlsx");
+}
+
+// ==========================================
+// TRI DES COLONNES
+// ==========================================
+document.querySelectorAll("#employeeTable th").forEach(th => {
+    th.addEventListener("click", () => {
+        const col = th.dataset.col;
+        sortTable(col);
+    });
+});
+
+function sortTable(column) {
+    if (!sortDirection[column]) {
+        sortDirection[column] = "asc";
+    } else {
+        sortDirection[column] = sortDirection[column] === "asc" ? "desc" : "asc";
+    }
+
+    const dir = sortDirection[column] === "asc" ? 1 : -1;
+    employees.sort((a, b) => {
+        let valueA = a[column] ?? "";
+        let valueB = b[column] ?? "";
+
+        if (column === "Montant") {
+            valueA = parseAmount(valueA) ?? 0;
+            valueB = parseAmount(valueB) ?? 0;
+            return (valueA - valueB) * dir;
+        }
+        return String(valueA).localeCompare(String(valueB), "fr", { numeric: true }) * dir;
+    });
+
+    fillTable();
+}
+
+// ==========================================
+// HISTORIQUE LOCALSTORAGE
+// ==========================================
+function readHistory() {
+    try {
+        return JSON.parse(localStorage.getItem("cpaHistory") || "[]");
+    } catch (e) {
+        return [];
+    }
+}
+
+function saveHistory() {
+    const history = readHistory();
+
+    history.unshift({
+        date: new Date().toLocaleDateString("fr-FR"),
+        heure: new Date().toLocaleTimeString("fr-FR"),
+        reference: String(document.getElementById("reference").value).padStart(3, "0"),
+        employees: employees.length,
+        total: sumAmounts(employees),
+        txt: currentTxt
+    });
+
+    history.splice(20);
+    localStorage.setItem("cpaHistory", JSON.stringify(history));
+    loadHistory();
+}
+
+function loadHistory() {
+    const tbody = document.querySelector("#historyTable tbody");
+    if (!tbody) return;
+
+    const history = readHistory();
+    tbody.innerHTML = history.map((item, index) => `
+        <tr>
+            <td>${escapeHtml(item.date)}</td>
+            <td>${escapeHtml(item.heure)}</td>
+            <td>${escapeHtml(item.reference)}</td>
+            <td>${escapeHtml(item.employees)}</td>
+            <td>${Number(item.total).toLocaleString("fr-FR")} DA</td>
+            <td>
+                <button class="history-view-btn" data-index="${index}" data-action="view">👁 Voir</button>
+                <button class="history-delete-btn" data-index="${index}" data-action="delete">🗑</button>
+            </td>
+        </tr>`).join("");
+}
+
+document.querySelector("#historyTable tbody").addEventListener("click", e => {
+    const btn = e.target.closest("button[data-action]");
+    if (!btn) return;
+    const index = Number(btn.dataset.index);
+    if (btn.dataset.action === "view") showHistory(index);
+    if (btn.dataset.action === "delete") deleteHistoryItem(index);
+});
+
+function showHistory(index) {
+    const history = readHistory();
+    if (!history[index]) return;
+    document.getElementById("previewCard").style.display = "block";
+    document.getElementById("previewText").value = history[index].txt;
+}
+
+function clearHistory() {
+    if (confirm("Supprimer tout l'historique ?")) {
+        localStorage.removeItem("cpaHistory");
+        loadHistory();
+    }
+}
+
+function deleteHistoryItem(index) {
+    if (!confirm("Supprimer cette génération ?")) return;
+
+    const history = readHistory();
+    history.splice(index, 1);
+    localStorage.setItem("cpaHistory", JSON.stringify(history));
+    loadHistory();
+}
+
+// ==========================================
+// EXPORT PDF (BORDEREAU + LISTE DES BÉNÉFICIAIRES)
+// ==========================================
+function formatDA(value) {
+    const parts = Number(value).toFixed(2).split(".");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    return parts.join(".");
+}
+
+async function exportBorderauPDF() {
+    if (employees.length === 0) {
+        alert("Chargez un fichier Excel");
+        return;
+    }
+
+    const { errors } = validateAll();
+    showErrors(errors);
+    if (errors.length > 0) {
+        alert(`${errors.length} erreur(s) bloquante(s). Le bordereau doit correspondre à un fichier TXT valide.`);
+        return;
+    }
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF("p", "mm", "a4");
+
+    const img = document.getElementById("companyLogo");
+    if (img && img.complete && img.naturalWidth > 0) {
+        try { doc.addImage(img, "PNG", 145, 10, 40, 25); } catch (e) { /* logo facultatif */ }
+    }
+
+    const total = sumAmounts(employees);
+
+    const societe = document.getElementById("societe")?.value || "";
+    const adresse = document.getElementById("adresseSociete")?.value || "";
+    const email = document.getElementById("emailSociete")?.value || "";
+    const rc = document.getElementById("rcSociete")?.value || "";
+    const nif = document.getElementById("nifSociete")?.value || "";
+    const art = document.getElementById("artSociete")?.value || "";
+    const nis = document.getElementById("nisSociete")?.value || "";
+    const compte = digitsOf(document.getElementById("compte")?.value || "");
+    const reference = String(document.getElementById("reference")?.value || "1").padStart(3, "0");
+
+    const rawDate = document.getElementById("dateVirement")?.value || "";
+    const dateParts = rawDate.split("-");
+    const dateExec = dateParts.length === 3 ? dateParts[2] + "/" + dateParts[1] + "/" + dateParts[0] : "";
+
+    const totalFormatted = formatDA(total) + " DA";
+    const codeAgence = compte.substring(3, 8);
+
+    /* ---------------- PAGE 1 : BORDEREAU ---------------- */
+    doc.setFontSize(14);
+    doc.text(societe, 15, 15);
+    doc.setFontSize(9);
+    doc.text(adresse, 15, 22);
+    doc.text(email, 15, 28);
+    doc.text(`RC : ${rc}`, 15, 35);
+    doc.text(`ART : ${art}`, 80, 35);
+    doc.text(`NIF : ${nif}`, 15, 41);
+    doc.text(`NIS : ${nis}`, 80, 41);
+
+    doc.setFontSize(13);
+    doc.rect(15, 50, 180, 15);
+    doc.text("BORDEREAU DE REMISE DE VIREMENT EDI A DISTANCE", 27, 60);
+
+    let y = 80;
+    doc.text("Nom et Prénom / Raison Sociale", 20, y + 8);
+    doc.text(societe, 120, y + 8);
+    doc.text("Agence de domiciliation", 20, y + 18);
+    doc.text("CPA", 120, y + 18);
+    doc.text("Code Agence", 20, y + 28);
+    doc.text(codeAgence, 120, y + 28);
+    doc.text("Compte à Débiter", 20, y + 38);
+    doc.text(compte, 120, y + 38);
+    doc.text("Référence de la Remise", 20, y + 48);
+    doc.text(reference, 120, y + 48);
+    doc.text("Date d'exécution", 20, y + 58);
+    doc.text(dateExec, 120, y + 58);
+    doc.text("Total du Virement", 20, y + 68);
+    doc.text(totalFormatted, 120, y + 68);
+
+    doc.text("Fait à : ......................", 110, 250);
+    doc.text("Le : ................", 160, 250);
+    doc.text("Pièce jointe : Liste des bénéficiaires", 20, 270);
+
+    /* ---------------- PAGE 2 : LISTE DES BÉNÉFICIAIRES ---------------- */
+    doc.addPage();
+
+    doc.setFontSize(14);
+    doc.text("LISTE DES BENEFICIAIRES", 60, 20);
+    doc.text("Référence : " + reference, 15, 30);
+
+    const rows = employees.map(emp => [
+        digitsOf(emp["RIB"]),
+        normalizeText(emp["Nom"]),
+        normalizeText(emp["Adresse"]),
+        formatDA(parseAmount(emp["Montant"])),
+        normalizeText(emp["Motif"])
+    ]);
+
+    doc.autoTable({
+        startY: 45,
+        head: [[
+            "RIB",
+            "Nom & Prénom",
+            "Adresse",
+            "Montant",
+            "Motif"
+        ]],
+        body: rows,
+        styles: {
+            fontSize: 8
+        },
+        columnStyles: {
+            3: { halign: 'right' }
+        }
+    });
+
+    const pageCount = doc.internal.getNumberOfPages();
+    for (let i = 2; i <= pageCount; i++) {
+        doc.setPage(i);
+        const currentListPageIndex = i - 1;
+        const totalListPages = pageCount - 1;
+
+        doc.text(
+            `Page ${currentListPageIndex}/${totalListPages}`,
+            180,
+            290,
+            {
+                align: "right"
+            }
+        );
+    }
+
+    doc.save("Bordereau_CPA.pdf");
+}
+
+// Service Worker (PWA) : uniquement en http(s), pas dans Electron (file://).
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register("service-worker.js").catch(err => {
+        console.warn("Service Worker non enregistré :", err);
+    });
+}

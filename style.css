@@ -1,0 +1,341 @@
+:root {
+    --red: #ed1c24;
+    --black: #111111;
+    --dark: #1b1b1b;
+    --white: #ffffff;
+    --light: #f5f6f8;
+    --border: #e5e7eb;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: "Segoe UI", sans-serif;
+    background: #f4f6f8;
+    color: #222;
+}
+
+body.dark {
+    background: #121212;
+    color: #ffffff;
+}
+
+.app-container {
+    max-width: 1600px;
+    margin: auto;
+    padding: 20px;
+}
+
+.header {
+    background: white;
+    border-radius: 15px;
+    padding: 20px;
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, .08);
+}
+
+body.dark .header {
+    background: #1f1f1f;
+}
+
+.logo-section {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+}
+
+.logo {
+    width: 120px;
+}
+
+.subtitle {
+    color: #777;
+}
+
+.theme-btn {
+    background: var(--red);
+    color: white;
+    border: none;
+    padding: 12px 15px;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.dashboard {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 15px;
+    margin-bottom: 20px;
+}
+
+.stat-card {
+    background: white;
+    border-radius: 15px;
+    padding: 20px;
+    text-align: center;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, .08);
+}
+
+body.dark .stat-card {
+    background: #1f1f1f;
+}
+
+.stat-card h3 {
+    color: var(--red);
+    margin-bottom: 10px;
+}
+
+.stat-value {
+    font-size: 28px;
+    font-weight: bold;
+}
+
+.card {
+    background: white;
+    border-radius: 15px;
+    padding: 20px;
+    margin-bottom: 20px;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, .08);
+}
+
+body.dark .card {
+    background: #1f1f1f;
+}
+
+.card h2 {
+    margin-bottom: 15px;
+    color: var(--red);
+}
+
+.form-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 15px;
+    margin-bottom: 15px;
+}
+
+label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: 600;
+}
+
+input {
+    width: 100%;
+    padding: 10px;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+}
+
+.table-container {
+    overflow: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th {
+    background: var(--red);
+    color: white;
+    padding: 12px;
+    cursor: pointer;
+}
+
+td {
+    padding: 10px;
+    border: 1px solid #ddd;
+}
+
+tbody tr:nth-child(even) {
+    background: #f8f9fa;
+}
+
+body.dark tbody tr:nth-child(even) {
+    background: #262626;
+}
+
+.actions {
+    display: flex;
+    gap: 15px;
+    justify-content: center;
+}
+
+.actions button {
+    padding: 12px 20px;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+#previewBtn {
+    background: #444;
+    color: white;
+}
+
+#generateBtn {
+    background: var(--red);
+    color: white;
+}
+
+.danger {
+    background: #111;
+    color: white;
+}
+
+#previewText {
+    width: 100%;
+    background: #111;
+    color: #00ff66;
+    font-family: Consolas, monospace;
+    padding: 15px;
+    border-radius: 10px;
+    border: none;
+}
+
+footer {
+    text-align: center;
+    margin-top: 20px;
+    color: #888;
+}
+
+@media(max-width: 950px) {
+    .dashboard {
+        grid-template-columns: 1fr 1fr;
+    }
+    .form-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.drop-zone {
+    border: 3px dashed #ed1c24;
+    border-radius: 12px;
+    padding: 40px;
+    text-align: center;
+    cursor: pointer;
+    transition: .3s;
+    margin-bottom: 15px;
+}
+
+.drop-zone:hover {
+    background: #fff5f5;
+}
+
+.drop-zone.dragover {
+    background: #ffe5e5;
+    border-color: #111;
+}
+
+.drop-zone p {
+    font-size: 20px;
+    font-weight: bold;
+    color: #ed1c24;
+}
+
+.drop-zone span {
+    color: #666;
+}
+
+.history-view-btn {
+    background: #ed1c24;
+    color: white;
+    border: none;
+    padding: 6px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    margin-right: 5px;
+}
+
+.history-delete-btn {
+    background: #111;
+    color: white;
+    border: none;
+    padding: 6px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+/* ==========================================
+   ERREURS DE VALIDATION & PARAMÈTRES
+   ========================================== */
+.errors-card {
+    border-left: 5px solid #ed1c24;
+}
+
+.errors-card h2 {
+    color: #ed1c24;
+}
+
+#errorsList {
+    margin: 10px 0 0 20px;
+    max-height: 260px;
+    overflow-y: auto;
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+#errorsList li {
+    margin-bottom: 4px;
+}
+
+.hint {
+    font-size: 0.85rem;
+    opacity: 0.75;
+    margin-top: 8px;
+}
+
+.settings-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.settings-status {
+    font-size: 0.85rem;
+    color: #2e7d32;
+}
+
+body.dark .settings-status {
+    color: #81c784;
+}
+
+/* Boutons secondaires (modèle Excel, paramètres, historique) */
+.template-actions button,
+#clearHistoryBtn {
+    margin-top: 10px;
+    padding: 9px 16px;
+    border: none;
+    border-radius: 8px;
+    background: #e9ecef;
+    color: #222;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+.template-actions button:hover,
+#clearHistoryBtn:hover {
+    background: #d9dde2;
+}
+
+.template-actions button.danger,
+#clearHistoryBtn {
+    background: #111;
+    color: white;
+}
+
+body.dark .template-actions button {
+    background: #2b2f36;
+    color: #eee;
+}

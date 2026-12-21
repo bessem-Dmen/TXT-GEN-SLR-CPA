@@ -1,0 +1,53 @@
+{
+  "name": "cpa-txt-generator",
+  "version": "2.1.0",
+  "description": "Générateur de fichiers de virement CPA (format TXT à largeur fixe) à partir d'un fichier Excel",
+  "main": "electron/main.js",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "serve": "python3 -m http.server 8080",
+    "test": "node tests/format.test.js",
+    "dist:win": "electron-builder --win",
+    "dist:win:portable": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "dz.cpa.txtgenerator",
+    "productName": "CPA TXT Generator",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "app.js",
+      "style.css",
+      "manifest.json",
+      "logo.png",
+      "logo-192.png",
+      "logo-512.png",
+      "vendor/**",
+      "electron/**"
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ],
+      "icon": "logo-512.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "shortcutName": "CPA TXT Generator"
+    },
+    "portable": {
+      "artifactName": "CPA-TXT-Generator-${version}-portable.exe"
+    }
+  }
+}

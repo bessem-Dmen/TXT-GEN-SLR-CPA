@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPA TXT Generator V2</title>
+
+    <link rel="stylesheet" href="style.css">
+    <link rel="manifest" href="manifest.json">
+
+    <!-- Bibliothèques embarquées (fonctionnement hors ligne / Electron) -->
+    <script src="vendor/xlsx.full.min.js"></script>
+    <script src="vendor/jspdf.umd.min.js"></script>
+    <script src="vendor/jspdf.plugin.autotable.min.js"></script>
+</head>
+
+<body>
+
+<div class="app-container">
+
+    <!-- HEADER -->
+    <header class="header">
+        <div class="logo-section">
+            <img src="logo.png" alt="Logo" class="logo">
+            <div>
+                <h1>CPA TXT GENERATOR</h1>
+                <p class="subtitle">Générateur de fichiers CPA Bancaires</p>
+            </div>
+        </div>
+        <button id="themeToggle" class="theme-btn">🌙</button>
+    </header>
+
+    <!-- DASHBOARD -->
+    <section class="dashboard">
+        <div class="stat-card">
+            <h3>👥 Employés</h3>
+            <span id="nbEmployes" class="stat-value">0</span>
+        </div>
+        <div class="stat-card">
+            <h3>💰 Total</h3>
+            <span id="montantTotal" class="stat-value">0 DA</span>
+        </div>
+        <div class="stat-card">
+            <h3>📄 Référence</h3>
+            <span id="referenceView" class="stat-value">001</span>
+        </div>
+        <div class="stat-card">
+            <h3>📅 Date</h3>
+            <span id="dateView" class="stat-value">--</span>
+        </div>
+    </section>
+
+    <!-- PARAMETRES -->
+    <section class="card">
+        <h2>⚙️ Paramètres CPA</h2>
+
+        <div class="form-grid">
+            <div>
+                <label>Compte CPA</label>
+                <input type="text" id="compte" placeholder="20 chiffres" maxlength="24" autocomplete="off">
+            </div>
+            <div>
+                <label>Société</label>
+                <input type="text" id="societe" placeholder="Raison sociale (50 car. max)" maxlength="50">
+            </div>
+            <div>
+                <label>Référence</label>
+                <input type="number" id="reference" value="1" min="1" max="999">
+            </div>
+            <div>
+                <label>Date Virement</label>
+                <input type="date" id="dateVirement">
+            </div>
+        </div>
+
+        <div class="form-grid">
+            <div style="grid-column: span 3;">
+                <label>Adresse Société</label>
+                <input type="text" id="adresseSociete" placeholder="Adresse (70 car. max)" maxlength="70">
+            </div>
+            <div>
+                <label>Email</label>
+                <input type="email" id="emailSociete" placeholder="contact@societe.dz">
+            </div>
+        </div>
+
+        <div class="form-grid">
+            <div>
+                <label>RC</label>
+                <input type="text" id="rcSociete" placeholder="Registre de commerce">
+            </div>
+            <div>
+                <label>NIF</label>
+                <input type="text" id="nifSociete" placeholder="NIF">
+            </div>
+            <div>
+                <label>ART</label>
+                <input type="text" id="artSociete" placeholder="Article d'imposition">
+            </div>
+            <div>
+                <label>NIS</label>
+                <input type="text" id="nisSociete" placeholder="NIS">
+            </div>
+        </div>
+        <div class="template-actions settings-actions">
+            <button id="saveSettingsBtn">💾 Enregistrer les paramètres</button>
+            <button id="resetSettingsBtn" class="danger">♻ Réinitialiser</button>
+            <span id="settingsStatus" class="settings-status"></span>
+        </div>
+        <p class="hint">Les paramètres sont conservés uniquement sur cet appareil (stockage local du navigateur ou de l'application).</p>
+    </section>
+
+    <!-- IMPORT -->
+    <section class="card">
+        <h2>📂 Import Excel</h2>
+        <div id="dropZone" class="drop-zone">
+            <p>Déposez votre fichier Excel ici</p>
+            <span>ou cliquez pour sélectionner</span>
+            <input type="file" id="excelFile" accept=".xlsx,.xls" hidden>
+        </div>
+        <div class="template-actions">
+            <button id="downloadTemplateBtn">📥 Télécharger modèle Excel</button>
+        </div>
+    </section>
+
+    <!-- RECHERCHE -->
+    <section class="card">
+        <h2>🔎 Recherche</h2>
+        <input type="text" id="searchInput" placeholder="Rechercher un employé...">
+    </section>
+
+    <!-- ERREURS DE VALIDATION -->
+    <section class="card errors-card" id="errorsCard" style="display:none">
+        <h2>⛔ Erreurs bloquantes (<span id="errorsCount">0</span>)</h2>
+        <p class="hint">Le fichier TXT ne sera pas généré tant que ces erreurs ne sont pas corrigées dans le fichier Excel ou les paramètres.</p>
+        <ul id="errorsList"></ul>
+    </section>
+
+    <!-- TABLEAU -->
+    <section class="card">
+        <h2>👨‍💼 Employés</h2>
+        <div class="table-container">
+            <table id="employeeTable">
+                <thead>
+                    <tr>
+                        <th data-col="N°">N° ↕</th>
+                        <th data-col="Mois">Mois ↕</th>
+                        <th data-col="Sens">Sens ↕</th>
+                        <th data-col="RIB">RIB ↕</th>
+                        <th data-col="Nom">Nom ↕</th>
+                        <th data-col="Adresse">Adresse ↕</th>
+                        <th data-col="Montant">Montant ↕</th>
+                        <th data-col="Motif">Motif ↕</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- APERCU -->
+    <section class="card" id="previewCard" style="display:none">
+        <h2>📝 Aperçu TXT CPA</h2>
+        <textarea id="previewText" readonly rows="15"></textarea>
+    </section>
+
+    <!-- ACTIONS -->
+    <section class="actions">
+        <button id="previewBtn">👁 Prévisualiser</button>
+        <button id="generateBtn">⬇ Télécharger TXT</button>
+        <button id="clearBtn" class="danger">🗑 Effacer</button>
+        <button id="pdfBtn">📄 Bordereau PDF</button>
+    </section>
+
+    <!-- HISTORIQUE -->
+    <section class="card">
+        <h2>📚 Historique des générations</h2>
+        <button id="clearHistoryBtn">🗑 Supprimer historique</button>
+        <table id="historyTable">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Heure</th>
+                    <th>Réf</th>
+                    <th>Employés</th>
+                    <th>Total</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </section>
+
+    <!-- FOOTER -->
+    <footer>
+        CPA TXT Generator V2
+    </footer>
+
+</div>
+
+<!-- Logo masqué utilisé pour l'intégration jsPDF -->
+<img id="companyLogo" src="logo.png" style="display:none">
+
+<script src="app.js"></script>
+
+</body>
+</html>
