@@ -18,7 +18,7 @@ L'application est organisée en trois vues, accessibles par le menu latéral :
 
 Le bouton **Générer le TXT** apparaît grisé tant qu'une erreur bloquante subsiste ; un clic explique le blocage. Un mode sombre est disponible (icône lune). Sous 1100 px de large, le menu se réduit aux icônes.
 
-Les polices IBM Plex Sans et IBM Plex Mono sont embarquées (`vendor/fonts/`, licence OFL 1.1) pour un rendu identique hors ligne ; à défaut, les polices système sont utilisées.
+L'interface utilise les polices système Calibri (texte) et Times New Roman (titres et grands chiffres), présentes sur Windows ; sur un autre système, le navigateur prend leurs équivalents (Carlito, Liberation Serif). L'aperçu du TXT reste en chasse fixe (Consolas) pour vérifier les largeurs à l'œil.
 
 ## Utilisation
 
@@ -140,6 +140,5 @@ Prérequis : `npm install` puis `npx playwright install chromium`, et `python3` 
 
 - SheetJS `xlsx` 0.18.5 (Apache-2.0) — lecture/écriture Excel
 - `jspdf` 2.5.1 (MIT) et `jspdf-autotable` 3.8.2 (MIT) — bordereau PDF
-- IBM Plex Sans (variable) et IBM Plex Mono 400/500 (OFL 1.1), sous-ensemble latin — `vendor/fonts/`
 
 Embarquées localement pour fonctionner hors ligne et dans l'application de bureau.

@@ -1,5 +1,5 @@
 // Incrémenter la version à chaque mise à jour des fichiers pour invalider l'ancien cache.
-const CACHE_NAME = "cpa-v5";
+const CACHE_NAME = "cpa-v6";
 
 const urlsToCache = [
     "./",
@@ -12,10 +12,7 @@ const urlsToCache = [
     "./logo-512.png",
     "./vendor/xlsx.full.min.js",
     "./vendor/jspdf.umd.min.js",
-    "./vendor/jspdf.plugin.autotable.min.js",
-    "./vendor/fonts/IBMPlexSans-Variable.woff2",
-    "./vendor/fonts/IBMPlexMono-Regular.woff2",
-    "./vendor/fonts/IBMPlexMono-Medium.woff2"
+    "./vendor/jspdf.plugin.autotable.min.js"
 ];
 
 self.addEventListener("install", event => {
