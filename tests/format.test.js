@@ -16,9 +16,14 @@ const PORT = 8765;
 fs.mkdirSync(OUT, { recursive: true });
 
 const COLUMNS = ["N°", "Mois", "Sens", "RIB", "Nom", "Adresse", "Montant", "Motif"];
-const RIB_A = "00400000012345678915";
-const RIB_B = "00400000012345678916";
-const RIB_C = "00400000012345678917";
+function withKey(rib18) {
+    const key = 97n - ((BigInt(rib18.slice(3, 18)) * 100n) % 97n);
+    return rib18 + String(key).padStart(2, "0");
+}
+const COMPTE = withKey("004000000123456789");       // compte société, agence 00000
+const RIB_A = withKey("004000009876543210");        // même agence CPA
+const RIB_B = withKey("004001239876543210");        // autre agence CPA
+const RIB_C = withKey("005000009876543210");        // autre banque
 
 function writeXlsx(name, rows) {
     const ws = XLSX.utils.aoa_to_sheet([COLUMNS, ...rows]);
@@ -41,7 +46,7 @@ async function waitForServer(url, tries = 50) {
 }
 
 async function fillSettings(page) {
-    await page.fill("#compte", "00400000012345678915");
+    await page.fill("#compte", COMPTE);
     await page.fill("#societe", "SOCIÉTÉ TEST SARL");          // accent : doit devenir SOCIETE
     await page.fill("#adresseSociete", "ZONE D'ACTIVITÉ N°5 SÉTIF"); // ° et accents : doivent disparaître
     await page.fill("#reference", "7");
@@ -68,22 +73,23 @@ async function importFile(page, file) {
         // ---------- 1. Fichier valide, cas limites de typage Excel ----------
         const valid = writeXlsx("valide.xlsx", [
             ["000001", "1126", "1", RIB_A, "Éric MÜLLER-Çağlar", "Cité des 1000 Logements, Sétif", "10000", "SALAIRE 11/26"],
-            [2, 126, 1, RIB_B, "nom prenom", "", "1 500,50", "salaire"],      // N°, Mois, Sens numériques ; montant texte FR
-            ["000003", "1226", "1", RIB_C, "A".repeat(50), "B".repeat(70), 0.1 + 0.2, "C".repeat(15)] // longueurs max exactes ; flottant
+            [2, 126, 1, RIB_B, "nom prenom", "adresse", "1 500,50", "salaire"],      // N°, Mois, Sens numériques ; montant texte FR
+            ["000003", "1226", "1", RIB_C, "A".repeat(50), "B".repeat(70), 0.1 + 0.2, "C".repeat(70)] // longueurs max exactes ; flottant
         ]);
 
         await fillSettings(page);
         await importFile(page, valid);
         assert.strictEqual(await page.isVisible("#errorsCard"), false, "fichier valide : aucune erreur attendue");
+        assert.strictEqual(await page.isVisible("#warningsCard"), false, "fichier valide : aucun avertissement attendu");
 
         // Le TXT vérifié est le fichier réellement téléchargé (celui que reçoit la banque).
         const [download] = await Promise.all([
             page.waitForEvent("download"),
             page.click("#generateBtn")
         ]);
-        const saved = path.join(OUT, "CPA_BANQUE.TXT");
+        const saved = path.join(OUT, "VIRM.TXT");
         await download.saveAs(saved);
-        assert.strictEqual(download.suggestedFilename(), "CPA_BANQUE.TXT");
+        assert.strictEqual(download.suggestedFilename(), "VIRM20261221007.TXT", "nom de fichier VIRM + date + référence");
         const txt = fs.readFileSync(saved, "latin1");
         assert.ok(txt.length > 0, "fichier vide");
 
@@ -97,7 +103,7 @@ async function importFile(page, file) {
 
         // En-tête
         const h = lines[0];
-        assert.strictEqual(h.slice(0, 36), ("VIRM00401001" + "00400000012345678915").padEnd(36), "clé en-tête");
+        assert.strictEqual(h.slice(0, 36), ("VIRM" + "004" + "010" + "0" + "1" + COMPTE).padEnd(36), "clé en-tête (Annexe 01)");
         assert.strictEqual(h.slice(36, 86).trim(), "SOCIETE TEST SARL", "société normalisée");
         assert.strictEqual(h.slice(86, 156).trim(), "ZONE D'ACTIVITE N 5 SETIF", "adresse normalisée");
         assert.strictEqual(h.slice(156, 164), "20261221", "date AAAAMMJJ");
@@ -113,7 +119,8 @@ async function importFile(page, file) {
         assert.strictEqual(d1.slice(35, 85).trim(), "ERIC MULLER-CAGLAR", "nom normalisé");
         assert.strictEqual(d1.slice(85, 155).trim(), "CITE DES 1000 LOGEMENTS, SETIF", "adresse normalisée");
         assert.strictEqual(d1.slice(155, 170), "000000001000000", "montant détail 1");
-        assert.strictEqual(d1.slice(170, 185).trim(), "SALAIRE 11/26", "motif");
+        assert.strictEqual(d1.slice(170, 240).trim(), "SALAIRE 11/26", "libellé sur 70");
+        assert.strictEqual(d1.slice(240), " ".repeat(80), "filler 80 après le libellé");
 
         // Détail 2 : valeurs numériques Excel -> zéros à gauche, PAS d'addition arithmétique
         const d2 = lines[2];
@@ -125,7 +132,7 @@ async function importFile(page, file) {
         assert.strictEqual(d3.slice(35, 85), "A".repeat(50));
         assert.strictEqual(d3.slice(85, 155), "B".repeat(70));
         assert.strictEqual(d3.slice(155, 170), "000000000000030", "0.1 + 0.2 -> 30 centimes");
-        assert.strictEqual(d3.slice(170, 185), "C".repeat(15));
+        assert.strictEqual(d3.slice(170, 240), "C".repeat(70), "libellé 70 caractères accepté");
 
         assert.strictEqual(lines[4], "FVIR".padEnd(100), "ligne de fin");
 
@@ -144,18 +151,19 @@ async function importFile(page, file) {
             page.waitForEvent("download"),
             page.click("#pdfBtn")
         ]);
-        const pdfPath = path.join(OUT, "Bordereau_CPA.pdf");
+        const pdfPath = path.join(OUT, "Bordereau.pdf");
         await pdf.saveAs(pdfPath);
-        assert.strictEqual(pdf.suggestedFilename(), "Bordereau_CPA.pdf");
+        assert.strictEqual(pdf.suggestedFilename(), "Bordereau_VIRM20261221007.pdf");
         assert.ok(fs.readFileSync(pdfPath).slice(0, 5).toString() === "%PDF-", "fichier PDF valide");
         console.log("✔ bordereau PDF généré");
 
         // ---------- 2. Fichier invalide : chaque erreur doit être détectée et bloquer ----------
         const invalid = writeXlsx("invalide.xlsx", [
-            ["000001", "1326", "1", Number("799999123456789012"), "N".repeat(51), "X".repeat(71), "abc", "M".repeat(16)],
-            ["4", "1126", "12", "0040000001234567891", "", "ok", -5, "ok"],
-            ["5", "1126", "1", RIB_A, "DOUBLON 1", "ok", 100, "ok"],
-            ["6", "1126", "1", RIB_A, "DOUBLON 2", "ok", 100, "ok"]
+            ["000001", "1326", "1", Number("799999123456789012"), "N".repeat(51), "X".repeat(71), "abc", "M".repeat(71)],
+            ["4", "1126", "12", "0040000001234567891", "", "", -5, ""],
+            ["5", "1126", "2", RIB_A, "DOUBLON 1", "ok", 100, "ok"],
+            ["5", "1126", "1", RIB_A, "DOUBLON 2", "ok", 100, "ok"],
+            ["7", "1126", "1", "00400123012345678900", "CLE FAUSSE", "ok", 150000, "ok"]
         ]);
         await page.click("#clearBtn");
         await importFile(page, invalid);
@@ -167,12 +175,19 @@ async function importFile(page, file) {
         expect(/Ligne 2 – Nom : 50 caractères maximum \(51\)/, "nom 51");
         expect(/Ligne 2 – Adresse : 70 caractères maximum \(71\)/, "adresse 71");
         expect(/Ligne 2 – Montant : valeur non numérique/, "montant abc");
-        expect(/Ligne 2 – Motif : 15 caractères maximum \(16\)/, "motif 16");
+        expect(/Ligne 2 – Motif : 70 caractères maximum \(71\)/, "motif 71");
         expect(/Ligne 3 – Sens : 1 chiffres maximum/, "sens 2 chiffres");
         expect(/Ligne 3 – RIB : 20 chiffres attendus \(19 trouvés/, "RIB 19 chiffres");
         expect(/Ligne 3 – Nom : champ obligatoire/, "nom vide");
+        expect(/Ligne 3 – Adresse : champ obligatoire/, "adresse vide");
         expect(/Ligne 3 – Montant : doit être strictement positif/, "montant négatif");
+        expect(/Ligne 3 – Motif : libellé obligatoire/, "motif vide");
+        expect(/Ligne 4 – Sens : indicateur RIB\/IBAN : seule la valeur 1/, "indicateur IBAN refusé");
         expect(/Ligne 5 – RIB : doublon avec la ligne 4/, "RIB en doublon");
+        expect(/Ligne 5 – N° : doublon avec la ligne 4/, "N° en doublon");
+        const warns = await page.$$eval("#warningsList li", els => els.map(e => e.textContent));
+        assert.ok(warns.some(w => /Ligne 6 – RIB : la clé « 00 » ne correspond pas/.test(w)), "avertissement clé RIB\n" + warns.join("\n"));
+        assert.ok(warns.some(w => /Ligne 6 – Montant : 150.000 DA vers une autre agence/.test(w.replace(/\u202f|\u00a0/g, "."))), "avertissement plafond autre agence\n" + warns.join("\n"));
 
         dialogs.length = 0;
         await page.click("#previewBtn");
@@ -194,12 +209,16 @@ async function importFile(page, file) {
         await page.click("#previewBtn");
         const errs2 = await page.$$eval("#errorsList li", els => els.map(e => e.textContent));
         assert.ok(errs2.some(e => /Compte CPA : 20 chiffres attendus \(3 saisis\)/.test(e)), "compte invalide détecté");
+        await page.fill("#compte", "00500000012345678900");
+        await page.click("#previewBtn");
+        const errs3 = await page.$$eval("#errorsList li", els => els.map(e => e.textContent));
+        assert.ok(errs3.some(e => /Compte CPA : le code banque doit être 004/.test(e)), "compte hors CPA refusé");
 
-        await page.fill("#compte", "00400000012345678915");
+        await page.fill("#compte", COMPTE);
         await page.click("#saveSettingsBtn");
         await page.reload();
         assert.strictEqual(await page.inputValue("#societe"), "SOCIÉTÉ TEST SARL", "paramètres persistés après rechargement");
-        assert.strictEqual(await page.inputValue("#compte"), "00400000012345678915");
+        assert.strictEqual(await page.inputValue("#compte"), COMPTE);
         console.log("✔ paramètres : validation du compte et persistance locale");
 
         // ---------- 4. Colonnes manquantes ----------

@@ -1,36 +1,42 @@
 let employees = [];
 let currentTxt = "";
+let currentFileName = "VIRM.TXT";
 let sortDirection = {};
 
 // ==========================================
 // FORMAT CPA : LARGEURS FIXES
-// Les largeurs de ligne (220 / 320 / 100) et la structure des champs
-// proviennent de la spécification CPA. Ne pas modifier sans la relire.
+// Source : CPA, « Guide de l'abonné – Service de transfert de fichiers de
+// Virements EDI », Annexe 01 « Format du fichier d'Ordre de Virement EDI »
+// (DGA.MSI / D.E.R.I, mise à jour 23/04/2012). Ne pas modifier sans la relire.
 // ==========================================
 const CPA = {
-    HEADER_PREFIX: "VIRM00401001",
+    BANK_CODE: "004",                 // Identifiant de la banque du donneur d'ordre (CPA)
+    // Entête : VIRM(4) + code banque(3) + nature/type 010(3) + nature des fonds 0=DA(1) + indicateur RIB 1(1)
+    HEADER_PREFIX: "VIRM" + "004" + "010" + "0" + "1",
+    RIB_INDICATOR: "1",               // 1 = RIB (2 = IBAN, non pris en charge : préfixe IBAN toujours à blanc)
+    OTHER_AGENCY_CEILING: 100000,     // DA : au-delà, remise « autre agence » signalée PLAF côté banque (guide agence)
     HEADER_LINE: 220,
     DETAIL_LINE: 320,
     FOOTER_LINE: 100,
     FOOTER: "FVIR",
     EOL: "\r\n",
     W: {
-        headerKey: 36,     // préfixe (12) + compte (20) = 32, complété à 36
+        headerKey: 36,     // préfixe (12) + RIB donneur d'ordre (20) + préfixe IBAN à blanc (4)
         societe: 50,
         adresseSociete: 70,
         date: 8,           // AAAAMMJJ
         reference: 3,
         nbLignes: 6,
-        total: 16,         // centimes, zéros à gauche
-        detailKey: 35,     // N°(6) + Mois(4) + Sens(1) + RIB(20) = 31, complété à 35
+        total: 16,         // centimes, zéros à gauche (filler 31 ensuite)
+        detailKey: 35,     // N° d'ordre 10 = séquentiel(6) + MMAA(4) ; indicateur RIB(1) ; RIB(20) ; préfixe IBAN à blanc(4)
         numero: 6,
         mois: 4,           // MMAA
-        sens: 1,
+        sens: 1,           // indicateur de présence RIB/IBAN
         rib: 20,
         nom: 50,
         adresse: 70,
         montant: 15,       // centimes, zéros à gauche
-        motif: 15,
+        motif: 70,         // « Libellé » 70AN (filler 80 ensuite)
         compte: 20
     }
 };
@@ -196,6 +202,15 @@ function sumAmounts(list) {
     return totalCents / 100;
 }
 
+// Clé RIB algérienne : 97 - ((code agence + numéro de compte) x 100 mod 97).
+// Vérifiée sur un RIB réel ; utilisée en avertissement, jamais en blocage.
+function ribKeyIsValid(rib) {
+    if (!/^\d{20}$/.test(rib)) return true;
+    const body = BigInt(rib.slice(3, 18)) * 100n;
+    const expected = 97n - (body % 97n);
+    return Number(expected) === Number(rib.slice(18));
+}
+
 function padRight(value, length) {
     return String(value ?? "").padEnd(length, " ");
 }
@@ -223,9 +238,17 @@ function validateHeader() {
     const errors = [];
     const W = CPA.W;
 
+    const warnings = [];
     const compte = digitsOf(document.getElementById("compte").value);
     if (!new RegExp(`^\\d{${W.compte}}$`).test(compte)) {
         errors.push(`Compte CPA : ${W.compte} chiffres attendus (${compte.length} saisis).`);
+    } else {
+        if (!compte.startsWith(CPA.BANK_CODE)) {
+            errors.push(`Compte CPA : le code banque doit être ${CPA.BANK_CODE} (CPA), trouvé « ${compte.slice(0, 3)} ».`);
+        }
+        if (!ribKeyIsValid(compte)) {
+            warnings.push(`Compte CPA : la clé « ${compte.slice(18)} » ne correspond pas au calcul (clé RIB). Vérifiez la saisie.`);
+        }
     }
 
     const societe = normalizeText(document.getElementById("societe").value);
@@ -233,6 +256,7 @@ function validateHeader() {
     if (societe.length > W.societe) errors.push(`Société : ${W.societe} caractères maximum (${societe.length}).`);
 
     const adresse = normalizeText(document.getElementById("adresseSociete").value);
+    if (adresse === "") errors.push("Adresse société : champ obligatoire (Annexe 01).");
     if (adresse.length > W.adresseSociete) errors.push(`Adresse société : ${W.adresseSociete} caractères maximum (${adresse.length}).`);
 
     const rawDate = document.getElementById("dateVirement").value;
@@ -243,6 +267,7 @@ function validateHeader() {
 
     return {
         errors,
+        warnings,
         header: {
             compte,
             societe,
@@ -273,6 +298,9 @@ function validateRow(emp, lineNumber) {
         if (mm < 1 || mm > 12) err("Mois", `format MMAA attendu, mois « ${mois.slice(0, 2)} » invalide.`);
     }
     const sens = digitField("Sens", emp["Sens"], W.sens, "Sens");
+    if (sens && sens !== CPA.RIB_INDICATOR) {
+        err("Sens", `indicateur RIB/IBAN : seule la valeur ${CPA.RIB_INDICATOR} (RIB) est prise en charge (« ${sens} »).`);
+    }
 
     let rib = "";
     if (typeof emp["RIB"] === "number") {
@@ -289,6 +317,7 @@ function validateRow(emp, lineNumber) {
     if (nom.length > W.nom) err("Nom", `${W.nom} caractères maximum (${nom.length}).`);
 
     const adresse = normalizeText(emp["Adresse"]);
+    if (adresse === "") err("Adresse", "champ obligatoire (Annexe 01).");
     if (adresse.length > W.adresse) err("Adresse", `${W.adresse} caractères maximum (${adresse.length}).`);
 
     const amount = parseAmount(emp["Montant"]);
@@ -301,6 +330,7 @@ function validateRow(emp, lineNumber) {
     }
 
     const motif = normalizeText(emp["Motif"]);
+    if (motif === "") err("Motif", "libellé obligatoire (Annexe 01).");
     if (motif.length > W.motif) err("Motif", `${W.motif} caractères maximum (${motif.length}).`);
 
     return {
@@ -312,6 +342,7 @@ function validateRow(emp, lineNumber) {
 function validateAll() {
     const headerResult = validateHeader();
     const errors = [...headerResult.errors];
+    const warnings = [...headerResult.warnings];
     const rows = [];
 
     if (employees.length === 0) {
@@ -319,6 +350,8 @@ function validateAll() {
     }
 
     const seenRib = new Map();
+    const seenNumero = new Map();
+    const agency = headerResult.header.compte.slice(3, 8);
     employees.forEach((emp, i) => {
         const lineNumber = i + 2; // ligne Excel (1 = en-tête)
         const r = validateRow(emp, lineNumber);
@@ -330,25 +363,59 @@ function validateAll() {
             } else {
                 seenRib.set(r.row.rib, lineNumber);
             }
+            if (!ribKeyIsValid(r.row.rib)) {
+                warnings.push(`Ligne ${lineNumber} – RIB : la clé « ${r.row.rib.slice(18)} » ne correspond pas au calcul (clé RIB). Risque de rejet par la banque.`);
+            }
+            const isCPA = r.row.rib.startsWith(CPA.BANK_CODE);
+            const sameAgency = isCPA && r.row.rib.slice(3, 8) === agency;
+            if (!sameAgency && r.row.montant > CPA.OTHER_AGENCY_CEILING) {
+                warnings.push(`Ligne ${lineNumber} – Montant : ${r.row.montant.toLocaleString("fr-FR")} DA vers une autre agence/banque, au-dessus de ${CPA.OTHER_AGENCY_CEILING.toLocaleString("fr-FR")} DA : désaccord « plafond » possible côté agence.`);
+            }
+        }
+        if (r.row.numero) {
+            if (seenNumero.has(r.row.numero)) {
+                errors.push(`Ligne ${lineNumber} – N° : doublon avec la ligne ${seenNumero.get(r.row.numero)} (numéro séquentiel unique).`);
+            } else {
+                seenNumero.set(r.row.numero, lineNumber);
+            }
         }
     });
 
-    return { errors, rows, header: headerResult.header };
+    return { errors, warnings, rows, header: headerResult.header };
 }
 
-function showErrors(errors) {
-    const card = document.getElementById("errorsCard");
-    const list = document.getElementById("errorsList");
-    const count = document.getElementById("errorsCount");
+// Répartition de la remise : même agence CPA / autres agences CPA / autres banques (bordereau, Annexe 02).
+function breakdown(rows, compte) {
+    const agency = compte.slice(3, 8);
+    const acc = { same: { n: 0, m: 0 }, cpa: { n: 0, m: 0 }, other: { n: 0, m: 0 }, total: { n: 0, m: 0 } };
+    rows.forEach(r => {
+        const cents = Math.round(r.montant * 100);
+        const key = !r.rib.startsWith(CPA.BANK_CODE) ? "other" : (r.rib.slice(3, 8) === agency ? "same" : "cpa");
+        acc[key].n++; acc[key].m += cents;
+        acc.total.n++; acc.total.m += cents;
+    });
+    Object.values(acc).forEach(v => { v.m = v.m / 100; });
+    return acc;
+}
+
+function showErrors(errors, warnings) {
+    fillList("errorsCard", "errorsList", "errorsCount", errors);
+    fillList("warningsCard", "warningsList", "warningsCount", warnings);
+}
+
+function fillList(cardId, listId, countId, items) {
+    const card = document.getElementById(cardId);
+    const list = document.getElementById(listId);
+    const count = document.getElementById(countId);
     if (!card || !list) return;
 
-    if (!errors || errors.length === 0) {
+    if (!items || items.length === 0) {
         card.style.display = "none";
         list.innerHTML = "";
         return;
     }
-    count.textContent = errors.length;
-    list.innerHTML = errors.map(e => `<li>${escapeHtml(e)}</li>`).join("");
+    count.textContent = items.length;
+    list.innerHTML = items.map(e => `<li>${escapeHtml(e)}</li>`).join("");
     card.style.display = "block";
 }
 
@@ -396,7 +463,8 @@ function loadExcelFile(file) {
 
         fillTable();
         updateDashboard();
-        showErrors(validateAll().errors);
+        const v = validateAll();
+        showErrors(v.errors, v.warnings);
     };
     reader.readAsArrayBuffer(file);
 }
@@ -431,8 +499,8 @@ function updateDashboard() {
 }
 
 function buildCPA() {
-    const { errors, rows, header } = validateAll();
-    showErrors(errors);
+    const { errors, warnings, rows, header } = validateAll();
+    showErrors(errors, warnings);
     if (errors.length > 0) {
         throw new Error(`${errors.length} erreur(s) bloquante(s). Corrigez le fichier Excel ou les paramètres (voir la liste des erreurs).`);
     }
@@ -463,6 +531,9 @@ function buildCPA() {
     });
 
     txt += fixLine(CPA.FOOTER, CPA.FOOTER_LINE, "fin");
+
+    // Le nom du fichier doit commencer par VIRM en capitales (guide agence, chargement sur support).
+    currentFileName = `VIRM${header.date}${header.reference}.TXT`;
 
     return txt;
 }
@@ -507,7 +578,7 @@ function downloadTxt() {
     const blob = new Blob([currentTxt], { type: "text/plain;charset=us-ascii" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = "CPA_BANQUE.TXT";
+    link.download = currentFileName;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 
@@ -519,7 +590,7 @@ function clearApp() {
     currentTxt = "";
     sortDirection = {};
     fillTable();
-    showErrors([]);
+    showErrors([], []);
     document.getElementById("previewCard").style.display = "none";
     document.getElementById("searchInput").value = "";
     updateDashboard();
@@ -540,7 +611,7 @@ function toggleTheme() {
 function downloadTemplate() {
     const ws = XLSX.utils.aoa_to_sheet([
         EXCEL_COLUMNS,
-        ["000001", "1126", "1", "00400000000000000000", "NOM PRENOM", "CITE EXEMPLE SETIF", "10000", "SALAIRE 11/26"]
+        ["000001", "1126", "1", "00400000012345678915", "NOM PRENOM", "CITE EXEMPLE SETIF", "10000", "SALAIRE NOVEMBRE 2026"]
     ]);
 
     // Colonnes N°, Mois, Sens, RIB forcées en texte pour conserver les zéros initiaux.
@@ -548,7 +619,7 @@ function downloadTemplate() {
         const cell = ws[col + "2"];
         if (cell) { cell.t = "s"; cell.z = "@"; }
     });
-    ws["!cols"] = [{ wch: 8 }, { wch: 6 }, { wch: 5 }, { wch: 24 }, { wch: 30 }, { wch: 40 }, { wch: 12 }, { wch: 16 }];
+    ws["!cols"] = [{ wch: 8 }, { wch: 6 }, { wch: 5 }, { wch: 24 }, { wch: 30 }, { wch: 40 }, { wch: 12 }, { wch: 30 }];
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "MODELE CPA");
@@ -608,6 +679,7 @@ function saveHistory() {
         reference: String(document.getElementById("reference").value).padStart(3, "0"),
         employees: employees.length,
         total: sumAmounts(employees),
+        fileName: currentFileName,
         txt: currentTxt
     });
 
@@ -681,8 +753,8 @@ async function exportBorderauPDF() {
         return;
     }
 
-    const { errors } = validateAll();
-    showErrors(errors);
+    const { errors, warnings, rows, header } = validateAll();
+    showErrors(errors, warnings);
     if (errors.length > 0) {
         alert(`${errors.length} erreur(s) bloquante(s). Le bordereau doit correspondre à un fichier TXT valide.`);
         return;
@@ -693,10 +765,8 @@ async function exportBorderauPDF() {
 
     const img = document.getElementById("companyLogo");
     if (img && img.complete && img.naturalWidth > 0) {
-        try { doc.addImage(img, "PNG", 145, 10, 40, 25); } catch (e) { /* logo facultatif */ }
+        try { doc.addImage(img, "PNG", 150, 8, 45, 22); } catch (e) { /* logo facultatif */ }
     }
-
-    const total = sumAmounts(employees);
 
     const societe = document.getElementById("societe")?.value || "";
     const adresse = document.getElementById("adresseSociete")?.value || "";
@@ -705,101 +775,117 @@ async function exportBorderauPDF() {
     const nif = document.getElementById("nifSociete")?.value || "";
     const art = document.getElementById("artSociete")?.value || "";
     const nis = document.getElementById("nisSociete")?.value || "";
-    const compte = digitsOf(document.getElementById("compte")?.value || "");
-    const reference = String(document.getElementById("reference")?.value || "1").padStart(3, "0");
+    const compte = header.compte;
+    const reference = header.reference;
+    const d = header.date;
+    const dateExec = `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`;
+    const codeAgence = compte.slice(3, 8);
+    const bd = breakdown(rows, compte);
 
-    const rawDate = document.getElementById("dateVirement")?.value || "";
-    const dateParts = rawDate.split("-");
-    const dateExec = dateParts.length === 3 ? dateParts[2] + "/" + dateParts[1] + "/" + dateParts[0] : "";
-
-    const totalFormatted = formatDA(total) + " DA";
-    const codeAgence = compte.substring(3, 8);
-
-    /* ---------------- PAGE 1 : BORDEREAU ---------------- */
-    doc.setFontSize(14);
+    /* ---------------- PAGE 1 : BORDEREAU (Annexe 02) ---------------- */
+    doc.setFontSize(13);
     doc.text(societe, 15, 15);
     doc.setFontSize(9);
-    doc.text(adresse, 15, 22);
-    doc.text(email, 15, 28);
-    doc.text(`RC : ${rc}`, 15, 35);
-    doc.text(`ART : ${art}`, 80, 35);
-    doc.text(`NIF : ${nif}`, 15, 41);
-    doc.text(`NIS : ${nis}`, 80, 41);
+    doc.text(adresse, 15, 21);
+    if (email) doc.text(email, 15, 26);
+    doc.text(`RC : ${rc}`, 15, 33);
+    doc.text(`ART : ${art}`, 80, 33);
+    doc.text(`NIF : ${nif}`, 15, 38);
+    doc.text(`NIS : ${nis}`, 80, 38);
 
     doc.setFontSize(13);
-    doc.rect(15, 50, 180, 15);
-    doc.text("BORDEREAU DE REMISE DE VIREMENT EDI A DISTANCE", 27, 60);
+    doc.rect(25, 46, 160, 18);
+    doc.text("BORDEREAU DE REMISE DE VIREMENTS EDI", 105, 53, { align: "center" });
+    doc.text("A DISTANCE / SUR SUPPORT ELECTRONIQUE", 105, 60, { align: "center" });
 
-    let y = 80;
-    doc.text("Nom et Prénom / Raison Sociale", 20, y + 8);
-    doc.text(societe, 120, y + 8);
-    doc.text("Agence de domiciliation", 20, y + 18);
-    doc.text("CPA", 120, y + 18);
-    doc.text("Code Agence", 20, y + 28);
-    doc.text(codeAgence, 120, y + 28);
-    doc.text("Compte à Débiter", 20, y + 38);
-    doc.text(compte, 120, y + 38);
-    doc.text("Référence de la Remise", 20, y + 48);
-    doc.text(reference, 120, y + 48);
-    doc.text("Date d'exécution", 20, y + 58);
-    doc.text(dateExec, 120, y + 58);
-    doc.text("Total du Virement", 20, y + 68);
-    doc.text(totalFormatted, 120, y + 68);
+    doc.setFontSize(11);
+    const lines = [
+        ["Nom et Prénom / Raison Sociale", societe],
+        ["Agence de Domiciliation", "CPA"],
+        ["Code Agence de Domiciliation", codeAgence],
+        ["Compte à Débiter", `${compte.slice(0, 18)}     Clé : ${compte.slice(18)}`],
+        ["Référence de la Remise", reference],
+        ["Date d'exécution", dateExec],
+        ["Nom du fichier", currentFileName]
+    ];
+    let y = 78;
+    lines.forEach(([label, value]) => {
+        doc.setFont(undefined, "bold");
+        doc.text(label + " :", 20, y);
+        doc.setFont(undefined, "normal");
+        doc.rect(95, y - 5.5, 100, 8);
+        doc.text(String(value), 98, y);
+        y += 11;
+    });
 
-    doc.text("Fait à : ......................", 110, 250);
-    doc.text("Le : ................", 160, 250);
-    doc.text("Pièce jointe : Liste des bénéficiaires", 20, 270);
+    // Répartition même agence / autres agences CPA / autres banques (Annexe 02)
+    doc.autoTable({
+        startY: y + 4,
+        margin: { left: 20, right: 15 },
+        head: [["", "Même Agence CPA", "Autres Agences CPA", "Autres Banques", "Total"]],
+        body: [
+            ["Montant (en Dinars)", formatDA(bd.same.m), formatDA(bd.cpa.m), formatDA(bd.other.m), formatDA(bd.total.m)],
+            ["Nombre d'opérations", String(bd.same.n), String(bd.cpa.n), String(bd.other.n), String(bd.total.n)]
+        ],
+        styles: { fontSize: 9, halign: "right", lineColor: [0, 0, 0], lineWidth: 0.2 },
+        headStyles: { fillColor: [230, 230, 230], textColor: 0, halign: "center" },
+        columnStyles: { 0: { halign: "left", fontStyle: "bold" } },
+        theme: "grid"
+    });
+
+    const afterTable = doc.lastAutoTable.finalY + 20;
+    doc.setFontSize(11);
+    doc.text("Fait à : ............................   Le : ............................", 95, afterTable);
+    doc.text("Signature(s) du client et cachet", 95, afterTable + 8);
+    doc.setFontSize(10);
+    doc.text("Pièces jointes :", 20, afterTable + 30);
+    doc.text("1/- Ordre de virement (fichier " + currentFileName + ")", 25, afterTable + 36);
+    doc.text("2/- Liste des bénéficiaires", 25, afterTable + 42);
 
     /* ---------------- PAGE 2 : LISTE DES BÉNÉFICIAIRES ---------------- */
     doc.addPage();
 
     doc.setFontSize(14);
-    doc.text("LISTE DES BENEFICIAIRES", 60, 20);
-    doc.text("Référence : " + reference, 15, 30);
+    doc.text("LISTE DES BENEFICIAIRES", 105, 18, { align: "center" });
+    doc.setFontSize(10);
+    doc.text(`${societe}   —   Référence : ${reference}   —   Date : ${dateExec}   —   ${bd.total.n} opération(s)   —   Total : ${formatDA(bd.total.m)} DA`, 105, 26, { align: "center" });
 
-    const rows = employees.map(emp => [
-        digitsOf(emp["RIB"]),
-        normalizeText(emp["Nom"]),
-        normalizeText(emp["Adresse"]),
-        formatDA(parseAmount(emp["Montant"])),
-        normalizeText(emp["Motif"])
+    const body = rows.map(r => [
+        r.numero,
+        r.rib,
+        r.nom,
+        r.adresse,
+        formatDA(r.montant),
+        r.motif
     ]);
 
     doc.autoTable({
-        startY: 45,
-        head: [[
-            "RIB",
-            "Nom & Prénom",
-            "Adresse",
-            "Montant",
-            "Motif"
-        ]],
-        body: rows,
-        styles: {
-            fontSize: 8
-        },
+        startY: 34,
+        head: [["N°", "RIB", "Nom & Prénom", "Adresse", "Montant (DA)", "Libellé"]],
+        body,
+        foot: [["", "", "", "Total", formatDA(bd.total.m), ""]],
+        margin: { left: 12, right: 12 },
+        styles: { fontSize: 7.5, overflow: "linebreak", cellPadding: 1.5 },
+        headStyles: { fillColor: [237, 28, 36] },
+        footStyles: { fillColor: [230, 230, 230], textColor: 0, fontStyle: "bold" },
         columnStyles: {
-            3: { halign: 'right' }
+            0: { cellWidth: 13 },
+            1: { cellWidth: 33 },
+            2: { cellWidth: 40 },
+            3: { cellWidth: 44 },
+            4: { cellWidth: 22, halign: "right" },
+            5: { cellWidth: 34 }
         }
     });
 
     const pageCount = doc.internal.getNumberOfPages();
     for (let i = 2; i <= pageCount; i++) {
         doc.setPage(i);
-        const currentListPageIndex = i - 1;
-        const totalListPages = pageCount - 1;
-
-        doc.text(
-            `Page ${currentListPageIndex}/${totalListPages}`,
-            180,
-            290,
-            {
-                align: "right"
-            }
-        );
+        doc.setFontSize(9);
+        doc.text(`Page ${i - 1}/${pageCount - 1}`, 195, 290, { align: "right" });
     }
 
-    doc.save("Bordereau_CPA.pdf");
+    doc.save(`Bordereau_${currentFileName.replace(/\.TXT$/i, "")}.pdf`);
 }
 
 // Service Worker (PWA) : uniquement en http(s), pas dans Electron (file://).

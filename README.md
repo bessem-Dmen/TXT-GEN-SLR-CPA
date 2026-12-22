@@ -2,6 +2,8 @@
 
 Génère, à partir d'un fichier Excel, le fichier de virement de masse au format **TXT à largeur fixe** attendu par la banque CPA (virements de salaires), ainsi que le bordereau de remise en PDF.
 
+Le format est celui de l'**Annexe 01** du « Guide de l'abonné – Service de transfert de fichiers de Virements EDI » (CPA, DGA.MSI / D.E.R.I, mise à jour du 23/04/2012) ; le bordereau PDF suit l'**Annexe 02** du même guide.
+
 L'application est un site statique (HTML/CSS/JS, aucun serveur) : elle fonctionne dans un navigateur, en PWA hors ligne, ou empaquetée en application Windows (`.exe`) avec Electron.
 
 > **Ce dépôt ne contient aucune donnée d'entreprise.** Les paramètres (compte CPA, raison sociale, NIF, NIS, RC, ART…) se saisissent dans l'application et sont enregistrés uniquement sur l'appareil (stockage local). Ne jamais les mettre en dur dans le code.
@@ -20,12 +22,12 @@ L'application est un site statique (HTML/CSS/JS, aucun serveur) : elle fonctionn
 |-----------|--------------------------------------------------|-------------|
 | `N°`      | numéro d'ordre, chiffres (zéros ajoutés à gauche) | 6           |
 | `Mois`    | `MMAA` (ex. `1126` = novembre 2026)               | 4           |
-| `Sens`    | 1 chiffre                                         | 1           |
+| `Sens`    | indicateur RIB/IBAN : toujours `1` (RIB)          | 1           |
 | `RIB`     | **20 chiffres, colonne au format Texte**          | 20          |
 | `Nom`     | obligatoire                                       | 50          |
-| `Adresse` | facultatif                                        | 70          |
+| `Adresse` | **obligatoire**                                   | 70          |
 | `Montant` | en DA, `1500`, `1500.50` ou `1 500,50`            | 15 (centimes) |
-| `Motif`   | facultatif                                        | 15          |
+| `Motif`   | libellé de l'opération, **obligatoire**           | 70          |
 
 ⚠️ Dans Excel, une colonne `RIB` au format **Nombre** perd les zéros initiaux et les derniers chiffres (Excel ne conserve que 15 chiffres significatifs). L'application refuse une cellule RIB numérique pour cette raison. Le modèle fourni force le format Texte.
 
@@ -33,10 +35,19 @@ L'application est un site statique (HTML/CSS/JS, aucun serveur) : elle fonctionn
 
 Aucune valeur n'est tronquée silencieusement : toute donnée hors format est une **erreur bloquante** et le TXT n'est pas généré.
 
-- Compte CPA : 20 chiffres. Référence : 1 à 999. Date : obligatoire.
+- Compte CPA : 20 chiffres commençant par `004` (code banque CPA). Référence : 1 à 999. Date : obligatoire.
+- Société, adresse société, nom, adresse et libellé de chaque bénéficiaire : obligatoires (champs « O » de l'Annexe 01).
 - Longueurs maximales ci-dessus respectées pour chaque champ.
-- RIB : exactement 20 chiffres, pas de doublon dans la remise.
+- RIB : exactement 20 chiffres, pas de doublon dans la remise. `N°` : pas de doublon.
+- `Sens` : `1` uniquement (l'IBAN, valeur `2`, n'est pas pris en charge : le préfixe IBAN est toujours à blanc).
 - Montant : numérique, strictement positif.
+
+**Avertissements** (n'empêchent pas la génération, mais risquent d'être relevés par la banque) :
+
+- clé RIB incohérente (calcul `97 − ((agence + compte) × 100 mod 97)`, vérifié sur un RIB réel) ;
+- opération de plus de 100 000 DA vers une autre agence ou une autre banque (désaccord « plafond » signalé par le système agence).
+
+Le fichier produit se nomme `VIRM` + date `AAAAMMJJ` + référence, par exemple `VIRM20261221007.TXT` : le guide agence impose un nom commençant par `VIRM` en capitales pour le chargement sur support.
 - Les textes sont convertis en **majuscules ASCII sans accents** (`É` → `E`, `°` → espace) : le format est à largeur fixe, un caractère doit valoir un octet.
 
 ## Format du fichier TXT (spécification CPA)
@@ -47,7 +58,13 @@ Fins de ligne `CRLF`. Encodage ASCII.
 
 | Position | Larg. | Contenu |
 |---------:|------:|---------|
-| 1–36     | 36    | `VIRM00401001` + compte CPA (20), complété par des espaces |
+| 1–4      | 4     | `VIRM` |
+| 5–7      | 3     | Code banque du donneur d'ordre : `004` |
+| 8–10     | 3     | Nature et type d'opération : `010` (virement domestique clientèle) |
+| 11       | 1     | Nature des fonds : `0` (dinars) |
+| 12       | 1     | Indicateur RIB/IBAN : `1` |
+| 13–32    | 20    | RIB du donneur d'ordre (compte CPA) |
+| 33–36    | 4     | Préfixe IBAN : blancs |
 | 37–86    | 50    | Raison sociale |
 | 87–156   | 70    | Adresse société |
 | 157–164  | 8     | Date de virement `AAAAMMJJ` |
@@ -60,14 +77,21 @@ Fins de ligne `CRLF`. Encodage ASCII.
 
 | Position | Larg. | Contenu |
 |---------:|------:|---------|
-| 1–35     | 35    | `N°`(6) + `Mois`(4) + `Sens`(1) + `RIB`(20), complété par des espaces |
+| 1–10     | 10    | Numéro d'ordre : séquentiel `N°`(6) + `Mois` `MMAA`(4) |
+| 11       | 1     | Indicateur RIB/IBAN (`Sens`) : `1` |
+| 12–31    | 20    | RIB du bénéficiaire |
+| 32–35    | 4     | Préfixe IBAN : blancs |
 | 36–85    | 50    | Nom |
 | 86–155   | 70    | Adresse |
 | 156–170  | 15    | Montant en centimes, zéros à gauche |
-| 171–185  | 15    | Motif |
-| 186–320  | 135   | Espaces |
+| 171–240  | 70    | Libellé (`Motif`) |
+| 241–320  | 80    | Espaces (filler) |
 
-**Ligne de fin — 100 caractères** : `FVIR` complété par des espaces.
+**Ligne de fin — 100 caractères** : `FVIR` + 96 espaces.
+
+### Bordereau PDF (Annexe 02)
+
+Page 1 : raison sociale, agence et code agence de domiciliation, compte à débiter avec clé séparée, référence, date d'exécution, nom du fichier, puis le tableau **Montant / Nombre d'opérations** réparti en *Même agence CPA / Autres agences CPA / Autres banques / Total*, la zone de signature et cachet, et les pièces jointes. Pages suivantes : liste des bénéficiaires.
 
 Les largeurs et positions sont définies dans l'objet `CPA` en tête de `app.js`.
 

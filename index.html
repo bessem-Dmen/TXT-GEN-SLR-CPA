@@ -69,7 +69,7 @@
                 <input type="number" id="reference" value="1" min="1" max="999">
             </div>
             <div>
-                <label>Date Virement</label>
+                <label>Date de remise</label>
                 <input type="date" id="dateVirement">
             </div>
         </div>
@@ -137,6 +137,13 @@
         <ul id="errorsList"></ul>
     </section>
 
+    <!-- AVERTISSEMENTS (non bloquants) -->
+    <section class="card warnings-card" id="warningsCard" style="display:none">
+        <h2>⚠️ Avertissements (<span id="warningsCount">0</span>)</h2>
+        <p class="hint">Le fichier peut être généré, mais ces points risquent d'être relevés par la banque.</p>
+        <ul id="warningsList"></ul>
+    </section>
+
     <!-- TABLEAU -->
     <section class="card">
         <h2>👨‍💼 Employés</h2>
@@ -146,12 +153,12 @@
                     <tr>
                         <th data-col="N°">N° ↕</th>
                         <th data-col="Mois">Mois ↕</th>
-                        <th data-col="Sens">Sens ↕</th>
+                        <th data-col="Sens" title="Indicateur RIB/IBAN : toujours 1 (RIB)">Sens ↕</th>
                         <th data-col="RIB">RIB ↕</th>
                         <th data-col="Nom">Nom ↕</th>
                         <th data-col="Adresse">Adresse ↕</th>
                         <th data-col="Montant">Montant ↕</th>
-                        <th data-col="Motif">Motif ↕</th>
+                        <th data-col="Motif" title="Libellé de l'opération, 70 caractères maximum">Motif ↕</th>
                     </tr>
                 </thead>
                 <tbody></tbody>

@@ -1,5 +1,5 @@
 // Incrémenter la version à chaque mise à jour des fichiers pour invalider l'ancien cache.
-const CACHE_NAME = "cpa-v3";
+const CACHE_NAME = "cpa-v4";
 
 const urlsToCache = [
     "./",
