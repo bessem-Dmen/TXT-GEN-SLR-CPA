@@ -8,13 +8,25 @@ L'application est un site statique (HTML/CSS/JS, aucun serveur) : elle fonctionn
 
 > **Ce dépôt ne contient aucune donnée d'entreprise.** Les paramètres (compte CPA, raison sociale, NIF, NIS, RC, ART…) se saisissent dans l'application et sont enregistrés uniquement sur l'appareil (stockage local). Ne jamais les mettre en dur dans le code.
 
+## Interface
+
+L'application est organisée en trois vues, accessibles par le menu latéral :
+
+- **Nouvelle remise** (vue par défaut) : référence, date de remise, fichier Excel, compteurs (opérations, total, répartition même agence / autres agences CPA / autres banques), erreurs et avertissements, tableau des bénéficiaires avec un **statut par ligne** (vert : conforme, orange : avertissement, rouge : erreur), aperçu du TXT et actions (Aperçu TXT, Bordereau PDF, Générer le TXT). Tant qu'aucun fichier n'est chargé, la zone de dépôt occupe la place du tableau. Le nom du fichier `VIRM…TXT` qui sera produit est affiché en permanence dans la barre de titre.
+- **Historique** : les 20 dernières générations de ce poste ; « Voir » affiche le TXT tel qu'il a été téléchargé.
+- **Identité de l'entreprise** : compte CPA à débiter, raison sociale, adresse, email, RC, NIF, ART, NIS et logo. Ces données ne quittent jamais l'appareil.
+
+Le bouton **Générer le TXT** apparaît grisé tant qu'une erreur bloquante subsiste ; un clic explique le blocage. Un mode sombre est disponible (icône lune). Sous 1100 px de large, le menu se réduit aux icônes.
+
+Les polices IBM Plex Sans et IBM Plex Mono sont embarquées (`vendor/fonts/`, licence OFL 1.1) pour un rendu identique hors ligne ; à défaut, les polices système sont utilisées.
+
 ## Utilisation
 
 1. Ouvrir `index.html` (ou l'application de bureau).
-2. Renseigner les **Paramètres CPA**, choisir le **logo de l'entreprise** (PNG ou JPG), puis cliquer **Enregistrer les paramètres** (une seule fois par poste). Le logo apparaît dans l'en-tête et sur le bordereau PDF.
-3. **Télécharger le modèle Excel**, le remplir, puis le déposer dans la zone d'import.
-4. Corriger les éventuelles **erreurs bloquantes** affichées (ligne et champ en cause).
-5. **Prévisualiser**, puis **Télécharger TXT** → `CPA_BANQUE.TXT`. Le **Bordereau PDF** reprend les mêmes données.
+2. Dans **Identité de l'entreprise**, renseigner le compte CPA, la raison sociale, l'adresse et les identifiants, choisir le **logo** (PNG ou JPG), puis **Enregistrer** (une seule fois par poste). Le logo apparaît dans le menu et sur le bordereau PDF.
+3. **Modèle Excel** (menu latéral) : télécharger le modèle, le remplir, puis le déposer dans la zone d'import de la vue **Nouvelle remise** (ou **Parcourir**).
+4. Corriger les éventuelles **erreurs bloquantes** affichées (ligne et champ en cause) ; la ligne concernée est surlignée dans le tableau.
+5. **Aperçu TXT**, puis **Générer le TXT** → `VIRMAAAAMMJJRRR.TXT`. Le **Bordereau PDF** reprend les mêmes données.
 
 ### Colonnes du fichier Excel
 
@@ -120,7 +132,7 @@ Les paramètres société sont conservés dans le profil Windows de l'utilisateu
 npm test
 ```
 
-Les tests (`tests/format.test.js`) chargent l'application dans Chromium via Playwright, importent des fichiers Excel générés à la volée et vérifient : longueurs 220/320/100, CRLF, ASCII pur, totaux en centimes, normalisation des accents, cellules Excel numériques, détection de chaque règle de validation, blocage de la génération en cas d'erreur, persistance des paramètres et absence de données société dans le code.
+Les tests (`tests/format.test.js`) chargent l'application dans Chromium via Playwright, importent des fichiers Excel générés à la volée et vérifient : longueurs 220/320/100, CRLF, ASCII pur, totaux en centimes, normalisation des accents, cellules Excel numériques, détection de chaque règle de validation, blocage de la génération en cas d'erreur, statut par ligne (y compris après filtre et tri), état vide, consultation de l'historique, persistance des paramètres et du logo, et absence de données société dans le code.
 
 Prérequis : `npm install` puis `npx playwright install chromium`, et `python3` (serveur de fichiers local).
 
@@ -128,5 +140,6 @@ Prérequis : `npm install` puis `npx playwright install chromium`, et `python3` 
 
 - SheetJS `xlsx` 0.18.5 (Apache-2.0) — lecture/écriture Excel
 - `jspdf` 2.5.1 (MIT) et `jspdf-autotable` 3.8.2 (MIT) — bordereau PDF
+- IBM Plex Sans (variable) et IBM Plex Mono 400/500 (OFL 1.1), sous-ensemble latin — `vendor/fonts/`
 
 Embarquées localement pour fonctionner hors ligne et dans l'application de bureau.

@@ -45,10 +45,24 @@ async function waitForServer(url, tries = 50) {
     throw new Error("Serveur HTTP de test injoignable");
 }
 
+async function goTo(page, view) {
+    await page.click(`#mainNav a[data-view="${view}"]`);
+    await page.waitForSelector(`#view-${view}`, { state: "visible" });
+}
+
+function todayCompact() {
+    const d = new Date();
+    return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+}
+
+const nbsp = s => s.replace(/\u202f|\u00a0/g, " ");
+
 async function fillSettings(page) {
+    await goTo(page, "identite");
     await page.fill("#compte", COMPTE);
     await page.fill("#societe", "SOCIÉTÉ TEST SARL");          // accent : doit devenir SOCIETE
     await page.fill("#adresseSociete", "ZONE D'ACTIVITÉ N°5 SÉTIF"); // ° et accents : doivent disparaître
+    await goTo(page, "remise");
     await page.fill("#reference", "7");
     await page.fill("#dateVirement", "2026-12-21");
 }
@@ -79,6 +93,14 @@ async function importFile(page, file) {
 
         await fillSettings(page);
         await importFile(page, valid);
+        assert.strictEqual(await page.textContent("#fileNameView"), "VIRM20261221007.TXT", "nom de fichier affiché");
+        assert.strictEqual(await page.getAttribute("#generateBtn", "aria-disabled"), "false", "génération possible");
+        assert.deepStrictEqual(await page.$$eval("#employeeTable tbody tr", trs => trs.map(t => t.dataset.status)), ["ok", "ok", "ok"], "statuts des lignes");
+        assert.strictEqual(await page.isVisible("#dropZone"), false, "état plein : zone de dépôt masquée");
+        assert.strictEqual(await page.isVisible("#employeeTable"), true, "état plein : tableau visible");
+        assert.strictEqual(nbsp(await page.textContent("#bdSame")), "1 · 10 000,00", "même agence");
+        assert.strictEqual(nbsp(await page.textContent("#bdCpa")), "1 · 1 500,50", "autres agences CPA");
+        assert.strictEqual(nbsp(await page.textContent("#bdOther")), "1 · 0,30", "autres banques");
         assert.strictEqual(await page.isVisible("#errorsCard"), false, "fichier valide : aucune erreur attendue");
         assert.strictEqual(await page.isVisible("#warningsCard"), false, "fichier valide : aucun avertissement attendu");
 
@@ -157,6 +179,24 @@ async function importFile(page, file) {
         assert.ok(fs.readFileSync(pdfPath).slice(0, 5).toString() === "%PDF-", "fichier PDF valide");
         console.log("✔ bordereau PDF généré");
 
+        // Historique : « Voir » ramène sur la remise et affiche le TXT, visible à l'écran même avec une longue remise chargée
+        const long = writeXlsx("long.xlsx", Array.from({ length: 60 }, (_, i) => [
+            String(i + 1).padStart(6, "0"), "1226", "1", withKey("004000009" + String(i + 1).padStart(9, "0")), `BENEFICIAIRE ${i + 1}`, "ADRESSE", "1000", "SALAIRE"
+        ]));
+        await page.click("#clearBtn");
+        await importFile(page, long);
+        await goTo(page, "historique");
+        assert.ok((await page.$$("#historyTable tbody tr")).length >= 1, "une génération dans l'historique");
+        await page.click('#historyTable button[data-action="view"]');
+        await page.waitForSelector("#view-remise", { state: "visible" });
+        assert.ok((await page.inputValue("#previewText")).startsWith("VIRM004010"), "Voir ramène sur la remise et montre le TXT");
+        await page.waitForTimeout(300);
+        assert.ok(await page.evaluate(() => {
+            const r = document.getElementById("previewCard").getBoundingClientRect();
+            return r.top >= 0 && r.top < window.innerHeight;
+        }), "l'aperçu est amené à l'écran");
+        console.log("✔ historique : consultation d'une génération");
+
         // ---------- 2. Fichier invalide : chaque erreur doit être détectée et bloquer ----------
         const invalid = writeXlsx("invalide.xlsx", [
             ["000001", "1326", "1", Number("799999123456789012"), "N".repeat(51), "X".repeat(71), "abc", "M".repeat(71)],
@@ -168,6 +208,9 @@ async function importFile(page, file) {
         await page.click("#clearBtn");
         await importFile(page, invalid);
         assert.strictEqual(await page.isVisible("#errorsCard"), true, "fichier invalide : panneau d'erreurs visible");
+        assert.strictEqual(await page.getAttribute("#generateBtn", "aria-disabled"), "true", "génération signalée bloquée");
+        assert.deepStrictEqual(await page.$$eval("#employeeTable tbody tr", trs => trs.map(t => t.dataset.status)),
+            ["error", "error", "error", "error", "warning"], "statut par ligne");
         const errors = await page.$$eval("#errorsList li", els => els.map(e => e.textContent));
         const expect = (re, label) => assert.ok(errors.some(e => re.test(e)), `erreur attendue non détectée : ${label}\n${errors.join("\n")}`);
         expect(/Ligne 2 – Mois : format MMAA/, "mois 13");
@@ -188,6 +231,12 @@ async function importFile(page, file) {
         const warns = await page.$$eval("#warningsList li", els => els.map(e => e.textContent));
         assert.ok(warns.some(w => /Ligne 6 – RIB : la clé « 00 » ne correspond pas/.test(w)), "avertissement clé RIB\n" + warns.join("\n"));
         assert.ok(warns.some(w => /Ligne 6 – Montant : 150.000 DA vers une autre agence/.test(w.replace(/\u202f|\u00a0/g, "."))), "avertissement plafond autre agence\n" + warns.join("\n"));
+        await page.fill("#searchInput", "CLE FAUSSE");
+        assert.deepStrictEqual(await page.$$eval("#employeeTable tbody tr", trs => trs.map(t => t.dataset.status)), ["warning"], "le statut suit le bénéficiaire filtré");
+        await page.fill("#searchInput", "");
+        await page.click('#employeeTable th[data-col="Montant"]');
+        await page.click('#employeeTable th[data-col="Montant"]');   // tri décroissant : 150 000 DA (CLE FAUSSE) passe en tête
+        assert.strictEqual(await page.getAttribute("#employeeTable tbody tr:first-child", "data-status"), "warning", "statuts recalculés après tri");
 
         dialogs.length = 0;
         await page.click("#previewBtn");
@@ -195,7 +244,7 @@ async function importFile(page, file) {
         dialogs.length = 0;
         let downloaded = false;
         page.once("download", () => { downloaded = true; });
-        await page.click("#generateBtn");
+        await page.click("#generateBtn", { force: true });   // bouton marqué aria-disabled : le clic reste possible et doit expliquer le blocage
         await page.waitForTimeout(300);
         assert.strictEqual(downloaded, false, "aucun TXT ne doit être téléchargé avec des erreurs");
         assert.ok(dialogs.some(m => /erreur\(s\) bloquante\(s\)/.test(m)), "le téléchargement doit être bloqué");
@@ -203,20 +252,33 @@ async function importFile(page, file) {
 
         // ---------- 3. Paramètres : compte invalide bloque, et les paramètres persistent ----------
         await page.click("#clearBtn");
+        assert.strictEqual(await page.isVisible("#dropZone"), true, "état vide : zone de dépôt visible");
+        assert.strictEqual(await page.isVisible("#employeeTable"), false, "état vide : tableau masqué");
         await importFile(page, valid);
+        await goTo(page, "identite");
         await page.fill("#compte", "123");
+        await goTo(page, "remise");
+        assert.strictEqual(await page.getAttribute("#generateBtn", "aria-disabled"), "true", "validation rafraîchie dès la modification du compte");
+        assert.ok((await page.$$eval("#errorsList li", els => els.map(e => e.textContent))).some(e => /Compte CPA : 20 chiffres attendus/.test(e)), "erreur de compte affichée sans clic sur Aperçu");
         dialogs.length = 0;
         await page.click("#previewBtn");
         const errs2 = await page.$$eval("#errorsList li", els => els.map(e => e.textContent));
         assert.ok(errs2.some(e => /Compte CPA : 20 chiffres attendus \(3 saisis\)/.test(e)), "compte invalide détecté");
+        await goTo(page, "identite");
         await page.fill("#compte", "00500000012345678900");
+        await goTo(page, "remise");
         await page.click("#previewBtn");
         const errs3 = await page.$$eval("#errorsList li", els => els.map(e => e.textContent));
         assert.ok(errs3.some(e => /Compte CPA : le code banque doit être 004/.test(e)), "compte hors CPA refusé");
 
+        await goTo(page, "identite");
         await page.fill("#compte", COMPTE);
         await page.click("#saveSettingsBtn");
         await page.reload();
+        assert.strictEqual(await page.isVisible("#dropZone"), true, "rechargement : état vide");
+        assert.strictEqual(await page.textContent("#nbEmployes"), "0", "rechargement : compteur à zéro");
+        assert.strictEqual(await page.textContent("#fileNameView"), `VIRM${todayCompact()}007.TXT`, "rechargement : nom de fichier recalculé");
+        await goTo(page, "identite");
         assert.strictEqual(await page.inputValue("#societe"), "SOCIÉTÉ TEST SARL", "paramètres persistés après rechargement");
         assert.strictEqual(await page.inputValue("#compte"), COMPTE);
         // Logo de l'entreprise : enregistré localement, appliqué à l'en-tête et au PDF, persistant
@@ -224,10 +286,12 @@ async function importFile(page, file) {
         await page.waitForFunction(() => document.getElementById("companyLogo").src.startsWith("data:image/png"));
         await page.reload();
         assert.ok((await page.getAttribute("#logoPreview", "src")).startsWith("data:image/png"), "logo persistant après rechargement");
-        assert.ok((await page.getAttribute(".header .logo", "src")).startsWith("data:image/png"), "logo appliqué à l'en-tête");
+        assert.ok((await page.getAttribute("#mainNav .logo", "src")).startsWith("data:image/png"), "logo appliqué à la navigation");
+        await goTo(page, "remise");
         await importFile(page, valid);
         const [pdf2] = await Promise.all([page.waitForEvent("download"), page.click("#pdfBtn")]);
         await pdf2.saveAs(path.join(OUT, "Bordereau_logo.pdf"));
+        await goTo(page, "identite");
         await page.click("#removeLogoBtn");
         await page.waitForFunction(() => document.getElementById("logoPreview").getAttribute("src") === "logo.png");
         console.log("✔ paramètres : validation du compte, persistance locale, logo personnalisé");

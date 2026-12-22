@@ -2,6 +2,8 @@ let employees = [];
 let currentTxt = "";
 let currentFileName = "VIRM.TXT";
 let sortDirection = {};
+let rowStatus = [];          // par indice de `employees` : "ok" | "warning" | "error"
+let currentSourceName = "";  // nom du fichier Excel chargé (affichage uniquement)
 
 // ==========================================
 // FORMAT CPA : LARGEURS FIXES
@@ -96,8 +98,8 @@ function applyLogo(dataUrl) {
         const el = document.getElementById(id);
         if (el) el.src = src;
     });
-    const headerLogo = document.querySelector(".header .logo");
-    if (headerLogo) headerLogo.src = src;
+    const navLogo = document.querySelector("#mainNav .logo");
+    if (navLogo) navLogo.src = src;
 }
 
 function setLogo(dataUrl) {
@@ -145,7 +147,7 @@ function resetSettings() {
     });
     document.getElementById("reference").value = "1";
     document.getElementById("dateVirement").value = todayLocalISO();
-    updateDashboard();
+    onHeaderInput();
 }
 
 // ==========================================
@@ -196,16 +198,52 @@ document.getElementById("logoFile").addEventListener("change", e => {
 document.getElementById("removeLogoBtn").addEventListener("click", () => {
     if (confirm("Retirer le logo de l'entreprise ?")) setLogo(null);
 });
-document.getElementById("reference").addEventListener("input", updateDashboard);
-document.getElementById("dateVirement").addEventListener("input", updateDashboard);
+// Toute modification de l'identité ou des paramètres de remise rafraîchit compteurs ET validation
+// (compte -> agence -> avertissements « plafond » ; référence/date -> nom du fichier).
+function onHeaderInput() {
+    updateDashboard();
+    if (employees.length > 0) refreshValidation();
+}
+["reference", "dateVirement", "compte", "societe", "adresseSociete"].forEach(id => {
+    document.getElementById(id).addEventListener("input", onHeaderInput);
+});
+document.getElementById("browseBtn").addEventListener("click", () => document.getElementById("excelFile").click());
+document.getElementById("closePreviewBtn").addEventListener("click", () => {
+    document.getElementById("previewCard").style.display = "none";
+});
+dropZone.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        document.getElementById("excelFile").click();
+    }
+});
+
+// ==========================================
+// VUES (navigation latérale)
+// ==========================================
+function showView(name) {
+    document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${name}`));
+    document.querySelectorAll("#mainNav a[data-view]").forEach(a => a.classList.toggle("active", a.dataset.view === name));
+    document.querySelector(".content").scrollTop = 0;
+}
+
+document.getElementById("mainNav").addEventListener("click", e => {
+    const link = e.target.closest("a[data-view]");
+    if (!link) return;
+    e.preventDefault();
+    showView(link.dataset.view);
+});
 
 window.addEventListener("DOMContentLoaded", () => {
     document.getElementById("dateVirement").value = todayLocalISO();
     loadSettings();
     // La date de virement n'est pas conservée d'une session à l'autre.
     document.getElementById("dateVirement").value = todayLocalISO();
-    updateDashboard();
+    showView("remise");
+    setEmptyState();
+    setGenerateState(false);
     loadHistory();
+    updateDashboard();
 
     document.getElementById("pdfBtn").addEventListener("click", exportBorderauPDF);
 });
@@ -463,6 +501,40 @@ function breakdown(rows, compte) {
 function showErrors(errors, warnings) {
     fillList("errorsCard", "errorsList", "errorsCount", errors);
     fillList("warningsCard", "warningsList", "warningsCount", warnings);
+    markRows(errors, warnings);
+    setGenerateState(errors.length > 0);
+}
+
+// Déduit le statut de chaque bénéficiaire des messages « Ligne N – … » (N = indice + 2, ligne Excel).
+function markRows(errors, warnings) {
+    rowStatus = employees.map(() => "ok");
+    const tag = (messages, status) => messages.forEach(m => {
+        const match = /^Ligne (\d+) –/.exec(m);
+        if (!match) return;
+        const i = Number(match[1]) - 2;
+        if (i >= 0 && i < rowStatus.length && rowStatus[i] !== "error") rowStatus[i] = status;
+    });
+    tag(warnings, "warning");
+    tag(errors, "error");
+    renderTable();
+}
+
+function setGenerateState(blocked) {
+    document.getElementById("generateBtn").setAttribute("aria-disabled", blocked ? "true" : "false");
+}
+
+function refreshValidation() {
+    const v = validateAll();
+    showErrors(v.errors, v.warnings);
+    return v;
+}
+
+// État vide : la zone de dépôt remplace le tableau tant qu'aucun fichier n'est chargé.
+function setEmptyState() {
+    const empty = employees.length === 0;
+    document.getElementById("dropZone").style.display = empty ? "" : "none";
+    document.getElementById("tableBox").style.display = empty ? "none" : "";
+    document.getElementById("sourceFileView").value = empty ? "" : `${currentSourceName} · ${employees.length} ligne${employees.length > 1 ? "s" : ""}`;
 }
 
 function fillList(cardId, listId, countId, items) {
@@ -521,43 +593,85 @@ function loadExcelFile(file) {
         employees = rows;
         sortDirection = {};
         currentTxt = "";
+        currentSourceName = file.name || "";
         document.getElementById("previewCard").style.display = "none";
 
         fillTable();
+        setEmptyState();
         updateDashboard();
-        const v = validateAll();
-        showErrors(v.errors, v.warnings);
+        refreshValidation();
     };
     reader.readAsArrayBuffer(file);
 }
 
 function fillTable(list = employees) {
     const tbody = document.querySelector("#employeeTable tbody");
-    tbody.innerHTML = list.map(emp => `
-        <tr>
-            <td>${escapeHtml(emp["N°"])}</td>
-            <td>${escapeHtml(emp["Mois"])}</td>
-            <td>${escapeHtml(emp["Sens"])}</td>
-            <td>${escapeHtml(emp["RIB"])}</td>
-            <td>${escapeHtml(emp["Nom"])}</td>
-            <td>${escapeHtml(emp["Adresse"])}</td>
-            <td>${escapeHtml(emp["Montant"])}</td>
-            <td>${escapeHtml(emp["Motif"])}</td>
-        </tr>`).join("");
+    tbody.innerHTML = list.map(emp => {
+        const status = rowStatus[employees.indexOf(emp)] || "ok";
+        return `
+        <tr data-status="${status}">
+            <td class="status"><span class="dot" title="${status === "ok" ? "Conforme" : status === "warning" ? "Avertissement" : "Erreur"}"></span></td>
+            <td class="mono muted">${escapeHtml(emp["N°"])}</td>
+            <td class="mono">${escapeHtml(emp["Mois"])}</td>
+            <td class="mono">${escapeHtml(emp["Sens"])}</td>
+            <td class="mono">${escapeHtml(emp["RIB"])}</td>
+            <td class="strong">${escapeHtml(emp["Nom"])}</td>
+            <td class="muted">${escapeHtml(emp["Adresse"])}</td>
+            <td class="num">${escapeHtml(emp["Montant"])}</td>
+            <td class="muted">${escapeHtml(emp["Motif"])}</td>
+        </tr>`;
+    }).join("");
+}
+
+// Rend le tableau en respectant le filtre de recherche courant.
+function renderTable() {
+    const search = document.getElementById("searchInput").value.trim().toLowerCase();
+    if (!search) {
+        fillTable();
+        return;
+    }
+    fillTable(employees.filter(emp =>
+        EXCEL_COLUMNS.some(c => String(emp[c] ?? "").toLowerCase().includes(search))
+    ));
+}
+
+function formatMoney(value) {
+    return Number(value || 0).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function updateDashboard() {
-    const total = sumAmounts(employees);
+    const setText = (id, text) => { document.getElementById(id).textContent = text; };
+    const headerResult = validateHeader();
+    const header = headerResult.header;
 
-    document.getElementById("nbEmployes").innerText = employees.length;
-    document.getElementById("montantTotal").innerText = total.toLocaleString("fr-FR") + " DA";
-    document.getElementById("referenceView").innerText = String(document.getElementById("reference").value || "").padStart(3, "0");
+    setText("nbEmployes", employees.length);
+    setText("montantTotal", formatMoney(sumAmounts(employees)));
 
-    const rawDate = document.getElementById("dateVirement").value;
-    const dateParts = rawDate.split("-");
-    const dateExec = dateParts.length === 3 ? dateParts[2] + "/" + dateParts[1] + "/" + dateParts[0] : "";
+    // Répartition (bordereau) : uniquement les lignes exploitables.
+    let bd = { same: { n: 0, m: 0 }, cpa: { n: 0, m: 0 }, other: { n: 0, m: 0 } };
+    if (employees.length > 0) {
+        const rows = validateAll().rows.filter(r => r.rib && Number.isFinite(r.montant));
+        bd = breakdown(rows, header.compte);
+    }
+    setText("bdSame", `${bd.same.n} · ${formatMoney(bd.same.m)}`);
+    setText("bdCpa", `${bd.cpa.n} · ${formatMoney(bd.cpa.m)}`);
+    setText("bdOther", `${bd.other.n} · ${formatMoney(bd.other.m)}`);
 
-    document.getElementById("dateView").innerText = dateExec;
+    // Nom du fichier VIRM calculé en direct.
+    const nameOk = /^\d{8}$/.test(header.date) && /^\d{3}$/.test(header.reference);
+    setText("fileNameView", nameOk ? fileNameFor(header) : "VIRM.TXT");
+
+    // Identité dans la navigation.
+    const societe = document.getElementById("societe").value.trim();
+    setText("navSociete", societe || "Entreprise non configurée");
+    const c = header.compte;
+    setText("navCompte", c.length === 20 ? `Agence ${c.slice(3, 8)} · Compte ${c.slice(8, 18)} ${c.slice(18)}` : "");
+
+    // Dernière génération sur ce poste.
+    const last = readHistory()[0];
+    setText("lastGeneration", last
+        ? `Dernière génération : ${last.date} à ${last.heure} · ${last.fileName || "VIRM.TXT"} · ${last.employees} opération${last.employees > 1 ? "s" : ""} · ${formatMoney(last.total)} DA`
+        : "Aucune génération sur ce poste.");
 }
 
 function buildCPA() {
@@ -620,11 +734,18 @@ function previewTxt() {
 
     try {
         currentTxt = buildCPA();
-        document.getElementById("previewCard").style.display = "block";
-        document.getElementById("previewText").value = currentTxt;
+        openPreview(currentTxt);
     } catch (error) {
         alert(error.message);
     }
+}
+
+// L'aperçu est sous le tableau : on l'amène à l'écran, sinon rien ne semble se passer sur une longue remise.
+function openPreview(txt) {
+    const card = document.getElementById("previewCard");
+    card.style.display = "block";
+    document.getElementById("previewText").value = txt;
+    card.scrollIntoView({ block: "start", behavior: "auto" });
 }
 
 function downloadTxt() {
@@ -653,21 +774,20 @@ function downloadTxt() {
 
 function clearApp() {
     employees = [];
+    rowStatus = [];
     currentTxt = "";
+    currentSourceName = "";
     sortDirection = {};
+    document.getElementById("searchInput").value = "";
     fillTable();
     showErrors([], []);
     document.getElementById("previewCard").style.display = "none";
-    document.getElementById("searchInput").value = "";
+    setEmptyState();
     updateDashboard();
 }
 
 function filterTable() {
-    const search = this.value.toLowerCase();
-    const filtered = employees.filter(emp =>
-        EXCEL_COLUMNS.some(c => String(emp[c] ?? "").toLowerCase().includes(search))
-    );
-    fillTable(filtered);
+    renderTable();
 }
 
 function toggleTheme() {
@@ -695,11 +815,8 @@ function downloadTemplate() {
 // ==========================================
 // TRI DES COLONNES
 // ==========================================
-document.querySelectorAll("#employeeTable th").forEach(th => {
-    th.addEventListener("click", () => {
-        const col = th.dataset.col;
-        sortTable(col);
-    });
+document.querySelectorAll("#employeeTable th[data-col]").forEach(th => {
+    th.addEventListener("click", () => sortTable(th.dataset.col));
 });
 
 function sortTable(column) {
@@ -722,7 +839,8 @@ function sortTable(column) {
         return String(valueA).localeCompare(String(valueB), "fr", { numeric: true }) * dir;
     });
 
-    fillTable();
+    // L'ordre détermine les numéros de ligne du fichier : la validation est recalculée.
+    refreshValidation();
 }
 
 // ==========================================
@@ -763,14 +881,19 @@ function loadHistory() {
         <tr>
             <td>${escapeHtml(item.date)}</td>
             <td>${escapeHtml(item.heure)}</td>
-            <td>${escapeHtml(item.reference)}</td>
-            <td>${escapeHtml(item.employees)}</td>
-            <td>${Number(item.total).toLocaleString("fr-FR")} DA</td>
+            <td class="mono">${escapeHtml(item.reference)}</td>
+            <td class="mono">${escapeHtml(item.fileName || "")}</td>
+            <td class="num">${escapeHtml(item.employees)}</td>
+            <td class="num">${formatMoney(item.total)}</td>
             <td>
-                <button class="history-view-btn" data-index="${index}" data-action="view">👁 Voir</button>
-                <button class="history-delete-btn" data-index="${index}" data-action="delete">🗑</button>
+                <button class="btn" type="button" data-index="${index}" data-action="view">Voir</button>
+                <button class="btn ghost" type="button" data-index="${index}" data-action="delete">Supprimer</button>
             </td>
         </tr>`).join("");
+    if (history.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="muted">Aucune génération enregistrée sur ce poste.</td></tr>`;
+    }
+    if (document.getElementById("lastGeneration")) updateDashboard();
 }
 
 document.querySelector("#historyTable tbody").addEventListener("click", e => {
@@ -784,8 +907,8 @@ document.querySelector("#historyTable tbody").addEventListener("click", e => {
 function showHistory(index) {
     const history = readHistory();
     if (!history[index]) return;
-    document.getElementById("previewCard").style.display = "block";
-    document.getElementById("previewText").value = history[index].txt;
+    showView("remise");
+    openPreview(history[index].txt);
 }
 
 function clearHistory() {

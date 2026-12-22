@@ -1,6 +1,6 @@
 {
   "name": "cpa-txt-generator",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "description": "Générateur de fichiers de virement CPA (format TXT à largeur fixe) à partir d'un fichier Excel",
   "author": "CPA TXT Generator contributors",
   "main": "electron/main.js",

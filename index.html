@@ -17,211 +17,249 @@
 
 <body>
 
-<div class="app-container">
+<div class="app">
 
-    <!-- HEADER -->
-    <header class="header">
-        <div class="logo-section">
-            <img src="logo.png" alt="Logo" class="logo">
-            <div>
-                <h1>CPA TXT GENERATOR</h1>
-                <p class="subtitle">Générateur de fichiers CPA Bancaires</p>
-            </div>
-        </div>
-        <button id="themeToggle" class="theme-btn">🌙</button>
-    </header>
-
-    <!-- DASHBOARD -->
-    <section class="dashboard">
-        <div class="stat-card">
-            <h3>👥 Employés</h3>
-            <span id="nbEmployes" class="stat-value">0</span>
-        </div>
-        <div class="stat-card">
-            <h3>💰 Total</h3>
-            <span id="montantTotal" class="stat-value">0 DA</span>
-        </div>
-        <div class="stat-card">
-            <h3>📄 Référence</h3>
-            <span id="referenceView" class="stat-value">001</span>
-        </div>
-        <div class="stat-card">
-            <h3>📅 Date</h3>
-            <span id="dateView" class="stat-value">--</span>
-        </div>
-    </section>
-
-    <!-- PARAMETRES -->
-    <section class="card">
-        <h2>⚙️ Paramètres CPA</h2>
-
-        <div class="form-grid">
-            <div>
-                <label>Compte CPA</label>
-                <input type="text" id="compte" placeholder="20 chiffres" maxlength="24" autocomplete="off">
-            </div>
-            <div>
-                <label>Société</label>
-                <input type="text" id="societe" placeholder="Raison sociale (50 car. max)" maxlength="50">
-            </div>
-            <div>
-                <label>Référence</label>
-                <input type="number" id="reference" value="1" min="1" max="999">
-            </div>
-            <div>
-                <label>Date de remise</label>
-                <input type="date" id="dateVirement">
+    <!-- NAVIGATION -->
+    <nav id="mainNav" class="nav" aria-label="Navigation principale">
+        <div class="nav-brand">
+            <img src="logo.png" alt="Logo de l'entreprise" class="logo">
+            <div class="nav-company">
+                <span id="navSociete">Entreprise non configurée</span>
+                <span id="navCompte"></span>
             </div>
         </div>
 
-        <div class="form-grid">
-            <div style="grid-column: span 3;">
-                <label>Adresse Société</label>
-                <input type="text" id="adresseSociete" placeholder="Adresse (70 car. max)" maxlength="70">
-            </div>
-            <div>
-                <label>Email</label>
-                <input type="email" id="emailSociete" placeholder="contact@societe.dz">
-            </div>
+        <div class="nav-links">
+            <a href="#remise" data-view="remise" class="active">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="12" x2="12" y2="18"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+                <span>Nouvelle remise</span>
+            </a>
+            <a href="#historique" data-view="historique">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <span>Historique</span>
+            </a>
+            <a href="#identite" data-view="identite">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M14 10h4M14 14h4M5 18c1-2 2.5-3 4-3s3 1 4 3"/></svg>
+                <span>Identité de l'entreprise</span>
+            </a>
+            <button id="downloadTemplateBtn" class="nav-action" type="button">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>Modèle Excel</span>
+            </button>
         </div>
 
-        <div class="form-grid">
-            <div>
-                <label>RC</label>
-                <input type="text" id="rcSociete" placeholder="Registre de commerce">
-            </div>
-            <div>
-                <label>NIF</label>
-                <input type="text" id="nifSociete" placeholder="NIF">
-            </div>
-            <div>
-                <label>ART</label>
-                <input type="text" id="artSociete" placeholder="Article d'imposition">
-            </div>
-            <div>
-                <label>NIS</label>
-                <input type="text" id="nisSociete" placeholder="NIS">
-            </div>
+        <div class="nav-foot">
+            <span>Format CPA Virement EDI</span>
+            <span>Annexe 01 · 220 / 320 / 100</span>
         </div>
-        <div class="form-grid logo-grid">
-            <div style="grid-column: span 2;">
-                <label>Logo de l'entreprise (PNG ou JPG, affiché dans l'en-tête et sur le bordereau PDF)</label>
-                <input type="file" id="logoFile" accept="image/png,image/jpeg">
+    </nav>
+
+    <main class="content">
+
+        <!-- VUE : NOUVELLE REMISE -->
+        <section id="view-remise" class="view active" aria-label="Nouvelle remise">
+            <header class="topbar">
+                <div class="topbar-title">
+                    <h1>Remise de virements</h1>
+                    <code id="fileNameView" title="Nom du fichier qui sera généré">VIRM.TXT</code>
+                </div>
+                <div class="topbar-actions">
+                    <button id="previewBtn" class="btn" type="button">Aperçu TXT</button>
+                    <button id="pdfBtn" class="btn" type="button">Bordereau PDF</button>
+                    <button id="generateBtn" class="btn primary" type="button" aria-disabled="false">Générer le TXT</button>
+                    <button id="clearBtn" class="btn ghost" type="button" title="Vider la remise en cours">Effacer</button>
+                    <button id="themeToggle" class="btn icon" type="button" aria-label="Basculer le mode sombre" title="Mode sombre">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+                    </button>
+                </div>
+            </header>
+
+            <div class="page">
+                <div class="kpis">
+                    <div class="kpi"><span class="kpi-label">Opérations</span><span class="kpi-value" id="nbEmployes">0</span></div>
+                    <div class="kpi"><span class="kpi-label">Total (DA)</span><span class="kpi-value" id="montantTotal">0,00</span></div>
+                    <div class="kpi"><span class="kpi-label">Même agence CPA</span><span class="kpi-value kpi-small" id="bdSame">0 · 0,00</span></div>
+                    <div class="kpi"><span class="kpi-label">Autres agences CPA</span><span class="kpi-value kpi-small" id="bdCpa">0 · 0,00</span></div>
+                    <div class="kpi"><span class="kpi-label">Autres banques</span><span class="kpi-value kpi-small" id="bdOther">0 · 0,00</span></div>
+                </div>
+
+                <div class="params">
+                    <div class="field">
+                        <label for="reference">Référence</label>
+                        <input type="number" id="reference" value="1" min="1" max="999">
+                    </div>
+                    <div class="field">
+                        <label for="dateVirement">Date de remise</label>
+                        <input type="date" id="dateVirement">
+                    </div>
+                    <div class="field grow">
+                        <label for="sourceFileView">Fichier Excel</label>
+                        <div class="inline">
+                            <input type="text" id="sourceFileView" readonly placeholder="Aucun fichier chargé">
+                            <button id="browseBtn" class="btn" type="button">Parcourir</button>
+                        </div>
+                    </div>
+                    <div class="field grow">
+                        <label for="searchInput">Filtrer</label>
+                        <input type="search" id="searchInput" placeholder="Nom, RIB, motif" autocomplete="off">
+                    </div>
+                </div>
+
+                <div class="alerts">
+                    <section class="alert alert-error" id="errorsCard" style="display:none">
+                        <h2>Erreurs bloquantes (<span id="errorsCount">0</span>)</h2>
+                        <p class="hint">Le fichier TXT ne sera pas généré tant que ces erreurs ne sont pas corrigées dans le fichier Excel ou l'identité de l'entreprise.</p>
+                        <ul id="errorsList"></ul>
+                    </section>
+                    <section class="alert alert-warn" id="warningsCard" style="display:none">
+                        <h2>Avertissements (<span id="warningsCount">0</span>)</h2>
+                        <p class="hint">Le fichier peut être généré, mais ces points risquent d'être relevés par la banque.</p>
+                        <ul id="warningsList"></ul>
+                    </section>
+                </div>
+
+                <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-label="Importer un fichier Excel">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    <p>Déposez le fichier Excel des bénéficiaires ici</p>
+                    <span>ou cliquez pour le sélectionner · colonnes attendues : N°, Mois, Sens, RIB, Nom, Adresse, Montant, Motif</span>
+                    <input type="file" id="excelFile" accept=".xlsx,.xls" hidden>
+                </div>
+
+                <div class="table-box" id="tableBox">
+                    <table id="employeeTable">
+                        <thead>
+                            <tr>
+                                <th class="status-col" scope="col"><span class="sr-only">Contrôle</span></th>
+                                <th data-col="N°" scope="col">N° ordre</th>
+                                <th data-col="Mois" scope="col">Mois</th>
+                                <th data-col="Sens" scope="col" title="Indicateur RIB/IBAN : toujours 1 (RIB)">Sens</th>
+                                <th data-col="RIB" scope="col">RIB</th>
+                                <th data-col="Nom" scope="col">Nom</th>
+                                <th data-col="Adresse" scope="col">Adresse</th>
+                                <th data-col="Montant" scope="col" class="num">Montant</th>
+                                <th data-col="Motif" scope="col" title="Libellé de l'opération, 70 caractères maximum">Motif</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+
+                <section class="preview" id="previewCard" style="display:none" aria-label="Aperçu du fichier TXT">
+                    <div class="preview-head">
+                        <h2>Aperçu du fichier TXT</h2>
+                        <button id="closePreviewBtn" class="btn ghost" type="button">Fermer</button>
+                    </div>
+                    <textarea id="previewText" readonly rows="12" spellcheck="false"></textarea>
+                </section>
+
+                <p class="foot-note" id="lastGeneration">Aucune génération sur ce poste.</p>
             </div>
-            <div class="logo-preview-box">
-                <img id="logoPreview" src="logo.png" alt="Aperçu du logo">
+        </section>
+
+        <!-- VUE : HISTORIQUE -->
+        <section id="view-historique" class="view" aria-label="Historique des générations">
+            <header class="topbar">
+                <div class="topbar-title"><h1>Historique des générations</h1></div>
+                <div class="topbar-actions">
+                    <button id="clearHistoryBtn" class="btn ghost" type="button">Supprimer l'historique</button>
+                </div>
+            </header>
+            <div class="page">
+                <div class="table-box">
+                    <table id="historyTable">
+                        <thead>
+                            <tr>
+                                <th scope="col">Date</th>
+                                <th scope="col">Heure</th>
+                                <th scope="col">Réf.</th>
+                                <th scope="col">Fichier</th>
+                                <th scope="col" class="num">Opérations</th>
+                                <th scope="col" class="num">Total (DA)</th>
+                                <th scope="col">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <p class="foot-note">Les 20 dernières générations sont conservées sur ce poste. « Voir » affiche le fichier TXT tel qu'il a été téléchargé.</p>
             </div>
-            <div>
-                <label>&nbsp;</label>
-                <button id="removeLogoBtn" class="secondary-btn">✖ Retirer le logo</button>
+        </section>
+
+        <!-- VUE : IDENTITÉ DE L'ENTREPRISE -->
+        <section id="view-identite" class="view" aria-label="Identité de l'entreprise">
+            <header class="topbar">
+                <div class="topbar-title"><h1>Identité de l'entreprise</h1></div>
+                <div class="topbar-actions">
+                    <span id="settingsStatus" class="settings-status" role="status"></span>
+                    <button id="resetSettingsBtn" class="btn ghost" type="button">Réinitialiser</button>
+                    <button id="saveSettingsBtn" class="btn primary" type="button">Enregistrer</button>
+                </div>
+            </header>
+            <div class="page">
+                <div class="form-columns">
+                    <fieldset class="panel">
+                        <legend>Compte et raison sociale</legend>
+                        <div class="field">
+                            <label for="compte">Compte CPA à débiter (RIB, 20 chiffres)</label>
+                            <input type="text" id="compte" placeholder="004 + agence + compte + clé" maxlength="24" autocomplete="off" inputmode="numeric" class="mono">
+                        </div>
+                        <div class="field">
+                            <label for="societe">Raison sociale (50 caractères max.)</label>
+                            <input type="text" id="societe" placeholder="Telle qu'elle doit apparaître dans le fichier" maxlength="50">
+                        </div>
+                        <div class="field">
+                            <label for="adresseSociete">Adresse (70 caractères max.)</label>
+                            <input type="text" id="adresseSociete" placeholder="Adresse du siège" maxlength="70">
+                        </div>
+                        <div class="field">
+                            <label for="emailSociete">Email</label>
+                            <input type="email" id="emailSociete" placeholder="contact@exemple.dz">
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="panel">
+                        <legend>Identifiants fiscaux (bordereau)</legend>
+                        <div class="field">
+                            <label for="rcSociete">RC</label>
+                            <input type="text" id="rcSociete" placeholder="Registre de commerce">
+                        </div>
+                        <div class="field">
+                            <label for="nifSociete">NIF</label>
+                            <input type="text" id="nifSociete" placeholder="Numéro d'identification fiscale">
+                        </div>
+                        <div class="field">
+                            <label for="artSociete">ART</label>
+                            <input type="text" id="artSociete" placeholder="Article d'imposition">
+                        </div>
+                        <div class="field">
+                            <label for="nisSociete">NIS</label>
+                            <input type="text" id="nisSociete" placeholder="Numéro d'identification statistique">
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="panel">
+                        <legend>Logo</legend>
+                        <div class="logo-row">
+                            <div class="logo-preview-box">
+                                <img id="logoPreview" src="logo.png" alt="Aperçu du logo">
+                            </div>
+                            <div class="logo-controls">
+                                <label for="logoFile">Fichier PNG ou JPG (affiché dans la navigation et sur le bordereau PDF)</label>
+                                <input type="file" id="logoFile" accept="image/png,image/jpeg">
+                                <button id="removeLogoBtn" class="btn ghost" type="button">Retirer le logo</button>
+                            </div>
+                        </div>
+                    </fieldset>
+                </div>
+                <p class="foot-note">Ces informations et le logo sont conservés uniquement sur cet appareil (stockage local du navigateur ou de l'application). Le logo est enregistré dès sa sélection ; les autres champs à l'enregistrement.</p>
             </div>
-        </div>
+        </section>
 
-        <div class="template-actions settings-actions">
-            <button id="saveSettingsBtn">💾 Enregistrer les paramètres</button>
-            <button id="resetSettingsBtn" class="danger">♻ Réinitialiser</button>
-            <span id="settingsStatus" class="settings-status"></span>
-        </div>
-        <p class="hint">Les paramètres et le logo sont conservés uniquement sur cet appareil (stockage local du navigateur ou de l'application). Le logo est enregistré dès sa sélection.</p>
-    </section>
-
-    <!-- IMPORT -->
-    <section class="card">
-        <h2>📂 Import Excel</h2>
-        <div id="dropZone" class="drop-zone">
-            <p>Déposez votre fichier Excel ici</p>
-            <span>ou cliquez pour sélectionner</span>
-            <input type="file" id="excelFile" accept=".xlsx,.xls" hidden>
-        </div>
-        <div class="template-actions">
-            <button id="downloadTemplateBtn">📥 Télécharger modèle Excel</button>
-        </div>
-    </section>
-
-    <!-- RECHERCHE -->
-    <section class="card">
-        <h2>🔎 Recherche</h2>
-        <input type="text" id="searchInput" placeholder="Rechercher un employé...">
-    </section>
-
-    <!-- ERREURS DE VALIDATION -->
-    <section class="card errors-card" id="errorsCard" style="display:none">
-        <h2>⛔ Erreurs bloquantes (<span id="errorsCount">0</span>)</h2>
-        <p class="hint">Le fichier TXT ne sera pas généré tant que ces erreurs ne sont pas corrigées dans le fichier Excel ou les paramètres.</p>
-        <ul id="errorsList"></ul>
-    </section>
-
-    <!-- AVERTISSEMENTS (non bloquants) -->
-    <section class="card warnings-card" id="warningsCard" style="display:none">
-        <h2>⚠️ Avertissements (<span id="warningsCount">0</span>)</h2>
-        <p class="hint">Le fichier peut être généré, mais ces points risquent d'être relevés par la banque.</p>
-        <ul id="warningsList"></ul>
-    </section>
-
-    <!-- TABLEAU -->
-    <section class="card">
-        <h2>👨‍💼 Employés</h2>
-        <div class="table-container">
-            <table id="employeeTable">
-                <thead>
-                    <tr>
-                        <th data-col="N°">N° ↕</th>
-                        <th data-col="Mois">Mois ↕</th>
-                        <th data-col="Sens" title="Indicateur RIB/IBAN : toujours 1 (RIB)">Sens ↕</th>
-                        <th data-col="RIB">RIB ↕</th>
-                        <th data-col="Nom">Nom ↕</th>
-                        <th data-col="Adresse">Adresse ↕</th>
-                        <th data-col="Montant">Montant ↕</th>
-                        <th data-col="Motif" title="Libellé de l'opération, 70 caractères maximum">Motif ↕</th>
-                    </tr>
-                </thead>
-                <tbody></tbody>
-            </table>
-        </div>
-    </section>
-
-    <!-- APERCU -->
-    <section class="card" id="previewCard" style="display:none">
-        <h2>📝 Aperçu TXT CPA</h2>
-        <textarea id="previewText" readonly rows="15"></textarea>
-    </section>
-
-    <!-- ACTIONS -->
-    <section class="actions">
-        <button id="previewBtn">👁 Prévisualiser</button>
-        <button id="generateBtn">⬇ Télécharger TXT</button>
-        <button id="clearBtn" class="danger">🗑 Effacer</button>
-        <button id="pdfBtn">📄 Bordereau PDF</button>
-    </section>
-
-    <!-- HISTORIQUE -->
-    <section class="card">
-        <h2>📚 Historique des générations</h2>
-        <button id="clearHistoryBtn">🗑 Supprimer historique</button>
-        <table id="historyTable">
-            <thead>
-                <tr>
-                    <th>Date</th>
-                    <th>Heure</th>
-                    <th>Réf</th>
-                    <th>Employés</th>
-                    <th>Total</th>
-                    <th>Action</th>
-                </tr>
-            </thead>
-            <tbody></tbody>
-        </table>
-    </section>
-
-    <!-- FOOTER -->
-    <footer>
-        CPA TXT Generator V2
-    </footer>
-
+    </main>
 </div>
 
 <!-- Logo masqué utilisé pour l'intégration jsPDF -->
-<img id="companyLogo" src="logo.png" style="display:none">
+<img id="companyLogo" src="logo.png" alt="" style="display:none">
 
 <script src="app.js"></script>
 
