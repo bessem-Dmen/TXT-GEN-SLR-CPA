@@ -52,23 +52,31 @@ const SETTINGS_FIELDS = [
     "emailSociete", "rcSociete", "nifSociete", "artSociete", "nisSociete"
 ];
 
-function loadSettings() {
-    let saved = {};
+const DEFAULT_LOGO = "logo.png";
+const LOGO_MAX_WIDTH = 800;
+const LOGO_MAX_HEIGHT = 400;
+
+function readSettings() {
     try {
-        saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
+        return JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
     } catch (e) {
-        saved = {};
+        return {};
     }
+}
+
+function loadSettings() {
+    const saved = readSettings();
     SETTINGS_FIELDS.forEach(id => {
         const el = document.getElementById(id);
         if (el && saved[id] !== undefined && saved[id] !== "") {
             el.value = saved[id];
         }
     });
+    applyLogo(saved.logo);
 }
 
 function saveSettings() {
-    const data = {};
+    const data = { logo: readSettings().logo };
     SETTINGS_FIELDS.forEach(id => {
         const el = document.getElementById(id);
         if (el) data[id] = el.value;
@@ -81,9 +89,56 @@ function saveSettings() {
     }
 }
 
+// Logo : fait partie de l'identité de l'entreprise, stocké localement comme les autres paramètres.
+function applyLogo(dataUrl) {
+    const src = dataUrl || DEFAULT_LOGO;
+    ["companyLogo", "logoPreview"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.src = src;
+    });
+    const headerLogo = document.querySelector(".header .logo");
+    if (headerLogo) headerLogo.src = src;
+}
+
+function setLogo(dataUrl) {
+    const saved = readSettings();
+    if (dataUrl) saved.logo = dataUrl; else delete saved.logo;
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(saved));
+    applyLogo(saved.logo);
+}
+
+function loadLogoFile(file) {
+    if (!file) return;
+    if (!/^image\/(png|jpeg)$/.test(file.type)) {
+        alert("Le logo doit être une image PNG ou JPG.");
+        return;
+    }
+    const reader = new FileReader();
+    reader.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+            // Réduction pour tenir dans le stockage local et garder un PDF léger.
+            const ratio = Math.min(1, LOGO_MAX_WIDTH / img.width, LOGO_MAX_HEIGHT / img.height);
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.round(img.width * ratio);
+            canvas.height = Math.round(img.height * ratio);
+            canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+            try {
+                setLogo(canvas.toDataURL("image/png"));
+            } catch (err) {
+                alert("Impossible d'enregistrer le logo : " + err.message);
+            }
+        };
+        img.onerror = () => alert("Image illisible.");
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
 function resetSettings() {
     if (!confirm("Effacer les paramètres société enregistrés sur cet appareil ?")) return;
     localStorage.removeItem(SETTINGS_KEY);
+    applyLogo(null);
     SETTINGS_FIELDS.forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = "";
@@ -134,6 +189,13 @@ document.getElementById("downloadTemplateBtn").addEventListener("click", downloa
 document.getElementById("clearHistoryBtn").addEventListener("click", clearHistory);
 document.getElementById("saveSettingsBtn").addEventListener("click", saveSettings);
 document.getElementById("resetSettingsBtn").addEventListener("click", resetSettings);
+document.getElementById("logoFile").addEventListener("change", e => {
+    loadLogoFile(e.target.files[0]);
+    e.target.value = "";
+});
+document.getElementById("removeLogoBtn").addEventListener("click", () => {
+    if (confirm("Retirer le logo de l'entreprise ?")) setLogo(null);
+});
 document.getElementById("reference").addEventListener("input", updateDashboard);
 document.getElementById("dateVirement").addEventListener("input", updateDashboard);
 
@@ -532,10 +594,14 @@ function buildCPA() {
 
     txt += fixLine(CPA.FOOTER, CPA.FOOTER_LINE, "fin");
 
-    // Le nom du fichier doit commencer par VIRM en capitales (guide agence, chargement sur support).
-    currentFileName = `VIRM${header.date}${header.reference}.TXT`;
+    currentFileName = fileNameFor(header);
 
     return txt;
+}
+
+// Le nom du fichier doit commencer par VIRM en capitales (guide agence, chargement sur support).
+function fileNameFor(header) {
+    return `VIRM${header.date}${header.reference}.TXT`;
 }
 
 // Garde-fou : une ligne ne doit jamais dépasser la largeur fixée par la spécification.
@@ -763,9 +829,15 @@ async function exportBorderauPDF() {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF("p", "mm", "a4");
 
+    currentFileName = fileNameFor(header);
+
+    // Logo : ajusté dans une boîte de 45 x 22 mm en conservant ses proportions.
     const img = document.getElementById("companyLogo");
     if (img && img.complete && img.naturalWidth > 0) {
-        try { doc.addImage(img, "PNG", 150, 8, 45, 22); } catch (e) { /* logo facultatif */ }
+        const boxW = 45, boxH = 22;
+        const ratio = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight);
+        const w = img.naturalWidth * ratio, hgt = img.naturalHeight * ratio;
+        try { doc.addImage(img, "PNG", 195 - w, 8 + (boxH - hgt) / 2, w, hgt); } catch (e) { /* logo facultatif */ }
     }
 
     const societe = document.getElementById("societe")?.value || "";

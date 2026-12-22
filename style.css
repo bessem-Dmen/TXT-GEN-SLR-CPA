@@ -355,3 +355,58 @@ body.dark .template-actions button {
     font-size: 0.9rem;
     line-height: 1.5;
 }
+
+/* Logo de l'entreprise (paramètres) */
+.logo-grid {
+    align-items: end;
+}
+
+.logo-preview-box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 60px;
+    padding: 6px;
+    border: 1px dashed #bbb;
+    border-radius: 8px;
+    background: #fafafa;
+}
+
+body.dark .logo-preview-box {
+    background: #1e1e1e;
+    border-color: #555;
+}
+
+#logoPreview {
+    max-height: 56px;
+    max-width: 100%;
+}
+
+#logoFile {
+    width: 100%;
+    padding: 8px;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    background: white;
+}
+
+body.dark #logoFile {
+    background: #2b2f36;
+    color: #eee;
+    border-color: #555;
+}
+
+.secondary-btn {
+    padding: 10px 16px;
+    border: none;
+    border-radius: 8px;
+    background: #e9ecef;
+    color: #222;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+body.dark .secondary-btn {
+    background: #2b2f36;
+    color: #eee;
+}

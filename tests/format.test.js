@@ -219,7 +219,18 @@ async function importFile(page, file) {
         await page.reload();
         assert.strictEqual(await page.inputValue("#societe"), "SOCIÉTÉ TEST SARL", "paramètres persistés après rechargement");
         assert.strictEqual(await page.inputValue("#compte"), COMPTE);
-        console.log("✔ paramètres : validation du compte et persistance locale");
+        // Logo de l'entreprise : enregistré localement, appliqué à l'en-tête et au PDF, persistant
+        await page.setInputFiles("#logoFile", path.join(ROOT, "logo-192.png"));
+        await page.waitForFunction(() => document.getElementById("companyLogo").src.startsWith("data:image/png"));
+        await page.reload();
+        assert.ok((await page.getAttribute("#logoPreview", "src")).startsWith("data:image/png"), "logo persistant après rechargement");
+        assert.ok((await page.getAttribute(".header .logo", "src")).startsWith("data:image/png"), "logo appliqué à l'en-tête");
+        await importFile(page, valid);
+        const [pdf2] = await Promise.all([page.waitForEvent("download"), page.click("#pdfBtn")]);
+        await pdf2.saveAs(path.join(OUT, "Bordereau_logo.pdf"));
+        await page.click("#removeLogoBtn");
+        await page.waitForFunction(() => document.getElementById("logoPreview").getAttribute("src") === "logo.png");
+        console.log("✔ paramètres : validation du compte, persistance locale, logo personnalisé");
 
         // ---------- 4. Colonnes manquantes ----------
         const ws = XLSX.utils.aoa_to_sheet([["Nom", "Montant"], ["X", 1]]);

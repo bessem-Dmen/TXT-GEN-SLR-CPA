@@ -11,7 +11,7 @@ L'application est un site statique (HTML/CSS/JS, aucun serveur) : elle fonctionn
 ## Utilisation
 
 1. Ouvrir `index.html` (ou l'application de bureau).
-2. Renseigner les **Paramètres CPA** puis cliquer **Enregistrer les paramètres** (une seule fois par poste).
+2. Renseigner les **Paramètres CPA**, choisir le **logo de l'entreprise** (PNG ou JPG), puis cliquer **Enregistrer les paramètres** (une seule fois par poste). Le logo apparaît dans l'en-tête et sur le bordereau PDF.
 3. **Télécharger le modèle Excel**, le remplir, puis le déposer dans la zone d'import.
 4. Corriger les éventuelles **erreurs bloquantes** affichées (ligne et champ en cause).
 5. **Prévisualiser**, puis **Télécharger TXT** → `CPA_BANQUE.TXT`. Le **Bordereau PDF** reprend les mêmes données.
@@ -110,7 +110,7 @@ Produit dans `dist/` :
 
 Pour tester sans empaqueter : `npm start`.
 
-**Personnalisation pour votre entreprise** (à faire sur le poste de build, pas dans ce dépôt public) : remplacer `logo.png` (en-tête et bordereau PDF, format paysage), `logo-192.png` et `logo-512.png` (icônes) par votre logo, puis lancer `npm run dist:win`. Les paramètres société se saisissent dans l'application au premier lancement.
+**Personnalisation pour votre entreprise** : le logo et les paramètres société se saisissent dans l'application au premier lancement et restent sur le poste. Rien n'est à modifier dans le code. Seule l'icône de l'exécutable (`logo-512.png`) se change avant `npm run dist:win`, sur le poste de build et sans commit.
 
 Les paramètres société sont conservés dans le profil Windows de l'utilisateur (`%APPDATA%\cpa-txt-generator`). Les téléchargements (TXT, PDF, modèle) ouvrent une boîte « Enregistrer sous ».
 

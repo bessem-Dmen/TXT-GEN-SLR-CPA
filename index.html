@@ -103,12 +103,26 @@
                 <input type="text" id="nisSociete" placeholder="NIS">
             </div>
         </div>
+        <div class="form-grid logo-grid">
+            <div style="grid-column: span 2;">
+                <label>Logo de l'entreprise (PNG ou JPG, affiché dans l'en-tête et sur le bordereau PDF)</label>
+                <input type="file" id="logoFile" accept="image/png,image/jpeg">
+            </div>
+            <div class="logo-preview-box">
+                <img id="logoPreview" src="logo.png" alt="Aperçu du logo">
+            </div>
+            <div>
+                <label>&nbsp;</label>
+                <button id="removeLogoBtn" class="secondary-btn">✖ Retirer le logo</button>
+            </div>
+        </div>
+
         <div class="template-actions settings-actions">
             <button id="saveSettingsBtn">💾 Enregistrer les paramètres</button>
             <button id="resetSettingsBtn" class="danger">♻ Réinitialiser</button>
             <span id="settingsStatus" class="settings-status"></span>
         </div>
-        <p class="hint">Les paramètres sont conservés uniquement sur cet appareil (stockage local du navigateur ou de l'application).</p>
+        <p class="hint">Les paramètres et le logo sont conservés uniquement sur cet appareil (stockage local du navigateur ou de l'application). Le logo est enregistré dès sa sélection.</p>
     </section>
 
     <!-- IMPORT -->
