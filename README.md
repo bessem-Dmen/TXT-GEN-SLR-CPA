@@ -1,4 +1,4 @@
-# CPA TXT Generator
+# CPA TXT Generator by BeSSeM
 
 Génère, à partir d'un fichier Excel, le fichier de virement de masse au format **TXT à largeur fixe** attendu par la banque CPA (virements de salaires), ainsi que le bordereau de remise en PDF.
 
