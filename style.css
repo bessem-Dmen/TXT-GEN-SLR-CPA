@@ -233,7 +233,7 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .field .inline { display: flex; gap: 8px; }
 .field .inline input { flex: 1; min-width: 0; }
 
-input[type="text"], input[type="number"], input[type="date"], input[type="search"], input[type="email"], input[type="file"], textarea {
+input[type="text"], input[type="number"], input[type="date"], input[type="month"], input[type="search"], input[type="email"], input[type="file"], textarea {
     height: 32px;
     padding: 0 8px;
     border: 1px solid var(--line);

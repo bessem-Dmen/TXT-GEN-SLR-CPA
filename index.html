@@ -92,6 +92,10 @@
                         <label for="dateVirement">Date de remise</label>
                         <input type="date" id="dateVirement">
                     </div>
+                    <div class="field">
+                        <label for="moisSalaire">Mois de salaire</label>
+                        <input type="month" id="moisSalaire" title="Mois payé, indépendant de la date de remise ; forme le numéro d'ordre (MMAA) de chaque ligne">
+                    </div>
                     <div class="field grow">
                         <label for="sourceFileView">Fichier Excel</label>
                         <div class="inline">
@@ -131,8 +135,6 @@
                             <tr>
                                 <th class="status-col" scope="col"><span class="sr-only">Contrôle</span></th>
                                 <th data-col="N°" scope="col">N° ordre</th>
-                                <th data-col="Mois" scope="col">Mois</th>
-                                <th data-col="Sens" scope="col" title="Indicateur RIB/IBAN : toujours 1 (RIB)">Sens</th>
                                 <th data-col="RIB" scope="col">RIB</th>
                                 <th data-col="Nom" scope="col">Nom</th>
                                 <th data-col="Adresse" scope="col">Adresse</th>

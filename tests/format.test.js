@@ -15,7 +15,8 @@ const OUT = path.join(__dirname, "out");
 const PORT = 8765;
 fs.mkdirSync(OUT, { recursive: true });
 
-const COLUMNS = ["N°", "Mois", "Sens", "RIB", "Nom", "Adresse", "Montant", "Motif"];
+const COLUMNS = ["N°", "RIB", "Nom", "Adresse", "Montant", "Motif"];
+const OLD_COLUMNS = ["N°", "Mois", "Sens", "RIB", "Nom", "Adresse", "Montant", "Motif"]; // modèle 2.3 et antérieur
 function withKey(rib18) {
     const key = 97n - ((BigInt(rib18.slice(3, 18)) * 100n) % 97n);
     return rib18 + String(key).padStart(2, "0");
@@ -25,8 +26,8 @@ const RIB_A = withKey("004000009876543210");        // même agence CPA
 const RIB_B = withKey("004001239876543210");        // autre agence CPA
 const RIB_C = withKey("005000009876543210");        // autre banque
 
-function writeXlsx(name, rows) {
-    const ws = XLSX.utils.aoa_to_sheet([COLUMNS, ...rows]);
+function writeXlsx(name, rows, columns = COLUMNS) {
+    const ws = XLSX.utils.aoa_to_sheet([columns, ...rows]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "MODELE CPA");
     const file = path.join(OUT, name);
@@ -65,6 +66,7 @@ async function fillSettings(page) {
     await goTo(page, "remise");
     await page.fill("#reference", "7");
     await page.fill("#dateVirement", "2026-12-21");
+    await page.fill("#moisSalaire", "2026-11");   // salaire de novembre remis en décembre : clé MMAA = 1126
 }
 
 async function importFile(page, file) {
@@ -86,9 +88,9 @@ async function importFile(page, file) {
 
         // ---------- 1. Fichier valide, cas limites de typage Excel ----------
         const valid = writeXlsx("valide.xlsx", [
-            ["000001", "1126", "1", RIB_A, "Éric MÜLLER-Çağlar", "Cité des 1000 Logements, Sétif", "10000", "SALAIRE 11/26"],
-            [2, 126, 1, RIB_B, "nom prenom", "adresse", "1 500,50", "salaire"],      // N°, Mois, Sens numériques ; montant texte FR
-            ["000003", "1226", "1", RIB_C, "A".repeat(50), "B".repeat(70), 0.1 + 0.2, "C".repeat(70)] // longueurs max exactes ; flottant
+            ["000001", RIB_A, "Éric MÜLLER-Çağlar", "Cité des 1000 Logements, Sétif", "10000", "SALAIRE 11/26"],
+            [2, RIB_B, "nom prenom", "adresse", "1 500,50", "salaire"],      // N° numérique ; montant texte FR
+            ["3", RIB_C, "A".repeat(50), "B".repeat(70), 0.1 + 0.2, "C".repeat(70)] // longueurs max exactes ; flottant
         ]);
 
         await fillSettings(page);
@@ -146,7 +148,7 @@ async function importFile(page, file) {
 
         // Détail 2 : valeurs numériques Excel -> zéros à gauche, PAS d'addition arithmétique
         const d2 = lines[2];
-        assert.strictEqual(d2.slice(0, 35), ("000002" + "0126" + "1" + RIB_B).padEnd(35), "clé détail 2 (cellules numériques)");
+        assert.strictEqual(d2.slice(0, 35), ("000002" + "1126" + "1" + RIB_B).padEnd(35), "clé détail 2 (cellules numériques)");
         assert.strictEqual(d2.slice(155, 170), "000000000150050", "montant « 1 500,50 »");
 
         // Détail 3 : longueurs maximales exactes acceptées
@@ -181,7 +183,7 @@ async function importFile(page, file) {
 
         // Historique : « Voir » ramène sur la remise et affiche le TXT, visible à l'écran même avec une longue remise chargée
         const long = writeXlsx("long.xlsx", Array.from({ length: 60 }, (_, i) => [
-            String(i + 1).padStart(6, "0"), "1226", "1", withKey("004000009" + String(i + 1).padStart(9, "0")), `BENEFICIAIRE ${i + 1}`, "ADRESSE", "1000", "SALAIRE"
+            String(i + 1).padStart(6, "0"), withKey("004000009" + String(i + 1).padStart(9, "0")), `BENEFICIAIRE ${i + 1}`, "ADRESSE", "1000", "SALAIRE"
         ]));
         await page.click("#clearBtn");
         await importFile(page, long);
@@ -199,33 +201,33 @@ async function importFile(page, file) {
 
         // ---------- 2. Fichier invalide : chaque erreur doit être détectée et bloquer ----------
         const invalid = writeXlsx("invalide.xlsx", [
-            ["000001", "1326", "1", Number("799999123456789012"), "N".repeat(51), "X".repeat(71), "abc", "M".repeat(71)],
-            ["4", "1126", "12", "0040000001234567891", "", "", -5, ""],
-            ["5", "1126", "2", RIB_A, "DOUBLON 1", "ok", 100, "ok"],
-            ["5", "1126", "1", RIB_A, "DOUBLON 2", "ok", 100, "ok"],
-            ["7", "1126", "1", "00400123012345678900", "CLE FAUSSE", "ok", 150000, "ok"]
+            ["000001", Number("799999123456789012"), "N".repeat(51), "X".repeat(71), "abc", "M".repeat(71)],
+            ["4", "0040000001234567891", "", "", -5, ""],
+            ["5", RIB_A, "DOUBLON 1", "ok", 100, "ok"],
+            ["5", RIB_A, "DOUBLON 2", "ok", 100, "ok"],
+            ["7", "00400123012345678900", "CLE FAUSSE", "ok", 150000, "ok"],
+            ["8", "DZ59 0040 0123 0123 4567 8900", "IBAN", "ok", 100, "ok"]
         ]);
         await page.click("#clearBtn");
         await importFile(page, invalid);
         assert.strictEqual(await page.isVisible("#errorsCard"), true, "fichier invalide : panneau d'erreurs visible");
         assert.strictEqual(await page.getAttribute("#generateBtn", "aria-disabled"), "true", "génération signalée bloquée");
         assert.deepStrictEqual(await page.$$eval("#employeeTable tbody tr", trs => trs.map(t => t.dataset.status)),
-            ["error", "error", "error", "error", "warning"], "statut par ligne");
+            ["error", "error", "ok", "error", "warning", "error"], "statut par ligne"); // ligne 4 : première occurrence du doublon, seule la seconde est marquée
         const errors = await page.$$eval("#errorsList li", els => els.map(e => e.textContent));
         const expect = (re, label) => assert.ok(errors.some(e => re.test(e)), `erreur attendue non détectée : ${label}\n${errors.join("\n")}`);
-        expect(/Ligne 2 – Mois : format MMAA/, "mois 13");
         expect(/Ligne 2 – RIB : la cellule Excel est au format Nombre/, "RIB numérique");
         expect(/Ligne 2 – Nom : 50 caractères maximum \(51\)/, "nom 51");
         expect(/Ligne 2 – Adresse : 70 caractères maximum \(71\)/, "adresse 71");
         expect(/Ligne 2 – Montant : valeur non numérique/, "montant abc");
         expect(/Ligne 2 – Motif : 70 caractères maximum \(71\)/, "motif 71");
-        expect(/Ligne 3 – Sens : 1 chiffres maximum/, "sens 2 chiffres");
         expect(/Ligne 3 – RIB : 20 chiffres attendus \(19 trouvés/, "RIB 19 chiffres");
         expect(/Ligne 3 – Nom : champ obligatoire/, "nom vide");
         expect(/Ligne 3 – Adresse : champ obligatoire/, "adresse vide");
         expect(/Ligne 3 – Montant : doit être strictement positif/, "montant négatif");
         expect(/Ligne 3 – Motif : libellé obligatoire/, "motif vide");
-        expect(/Ligne 4 – Sens : indicateur RIB\/IBAN : seule la valeur 1/, "indicateur IBAN refusé");
+        expect(/Ligne 7 – RIB : IBAN détecté/, "IBAN refusé avec un message explicite");
+        assert.ok(!errors.some(e => /Mois|Sens/.test(e)), "plus aucune erreur Mois/Sens : colonnes supprimées\n" + errors.join("\n"));
         expect(/Ligne 5 – RIB : doublon avec la ligne 4/, "RIB en doublon");
         expect(/Ligne 5 – N° : doublon avec la ligne 4/, "N° en doublon");
         const warns = await page.$$eval("#warningsList li", els => els.map(e => e.textContent));
@@ -304,8 +306,29 @@ async function importFile(page, file) {
         dialogs.length = 0;
         await page.setInputFiles("#excelFile", badCols);
         await page.waitForTimeout(500);
-        assert.ok(dialogs.some(m => /Colonnes manquantes.*N°, Mois, Sens, RIB, Adresse, Motif/.test(m)), "colonnes manquantes signalées");
+        assert.ok(dialogs.some(m => /Colonnes manquantes.*: N°, RIB, Adresse, Motif$/m.test(m)), "colonnes manquantes signalées");
         console.log("✔ colonnes manquantes signalées");
+
+        // ---------- 4b. Ancien modèle à 8 colonnes : accepté, Mois/Sens ignorés ; mois de salaire obligatoire ----------
+        const old = writeXlsx("ancien.xlsx", [["1", "0926", "1", RIB_A, "ANCIEN MODELE", "ok", 100, "ok"]], OLD_COLUMNS);
+        await goTo(page, "remise");
+        await page.click("#clearBtn");
+        await importFile(page, old);
+        assert.strictEqual(await page.getAttribute("#generateBtn", "aria-disabled"), "false", "ancien modèle accepté");
+        assert.strictEqual((await page.$$eval("#employeeTable thead th", ths => ths.map(t => t.dataset.col).filter(Boolean))).join(","), "N°,RIB,Nom,Adresse,Montant,Motif", "tableau sans Mois ni Sens");
+        await page.click("#previewBtn");
+        assert.strictEqual((await page.inputValue("#previewText")).split(/\r?\n/)[1].slice(0, 11), "000001" + "1126" + "1", "clé MMAA prise du mois de salaire, pas de la colonne Mois");
+        await page.fill("#moisSalaire", "");
+        assert.strictEqual(await page.getAttribute("#generateBtn", "aria-disabled"), "true", "mois de salaire vide : génération bloquée");
+        assert.ok((await page.$$eval("#errorsList li", els => els.map(e => e.textContent))).some(e => /Mois de salaire : obligatoire/.test(e)), "erreur mois de salaire");
+        await page.fill("#moisSalaire", "2026-11");
+        const [tpl] = await Promise.all([page.waitForEvent("download"), page.click("#downloadTemplateBtn")]);
+        const tplPath = path.join(OUT, "MODELE_CPA.xlsx");
+        await tpl.saveAs(tplPath);
+        const tplRows = XLSX.utils.sheet_to_json(XLSX.read(fs.readFileSync(tplPath)).Sheets["MODELE CPA"], { header: 1 });
+        assert.deepStrictEqual(tplRows[0], COLUMNS, "modèle Excel à six colonnes");
+        assert.strictEqual(String(tplRows[1][0]), "1", "exemple du modèle : N° saisi « 1 »");
+        console.log("✔ ancien modèle accepté, mois de salaire, modèle à six colonnes");
 
         // ---------- 5. Aucune donnée société dans le code source ----------
         const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");

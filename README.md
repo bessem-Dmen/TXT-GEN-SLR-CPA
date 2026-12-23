@@ -12,7 +12,7 @@ L'application est un site statique (HTML/CSS/JS, aucun serveur) : elle fonctionn
 
 L'application est organisée en trois vues, accessibles par le menu latéral :
 
-- **Nouvelle remise** (vue par défaut) : référence, date de remise, fichier Excel, compteurs (opérations, total, répartition même agence / autres agences CPA / autres banques), erreurs et avertissements, tableau des bénéficiaires avec un **statut par ligne** (vert : conforme, orange : avertissement, rouge : erreur), aperçu du TXT et actions (Aperçu TXT, Bordereau PDF, Générer le TXT). Tant qu'aucun fichier n'est chargé, la zone de dépôt occupe la place du tableau. Le nom du fichier `VIRM…TXT` qui sera produit est affiché en permanence dans la barre de titre.
+- **Nouvelle remise** (vue par défaut) : référence, date de remise, mois de salaire, fichier Excel, compteurs (opérations, total, répartition même agence / autres agences CPA / autres banques), erreurs et avertissements, tableau des bénéficiaires avec un **statut par ligne** (vert : conforme, orange : avertissement, rouge : erreur), aperçu du TXT et actions (Aperçu TXT, Bordereau PDF, Générer le TXT). Tant qu'aucun fichier n'est chargé, la zone de dépôt occupe la place du tableau. Le nom du fichier `VIRM…TXT` qui sera produit est affiché en permanence dans la barre de titre.
 - **Historique** : les 20 dernières générations de ce poste ; « Voir » affiche le TXT tel qu'il a été téléchargé.
 - **Identité de l'entreprise** : compte CPA à débiter, raison sociale, adresse, email, RC, NIF, ART, NIS et logo. Ces données ne quittent jamais l'appareil.
 
@@ -32,14 +32,14 @@ L'interface utilise les polices système Calibri (texte) et Times New Roman (tit
 
 | Colonne   | Format attendu                                   | Largeur TXT |
 |-----------|--------------------------------------------------|-------------|
-| `N°`      | numéro d'ordre, chiffres (zéros ajoutés à gauche) | 6           |
-| `Mois`    | `MMAA` (ex. `1126` = novembre 2026)               | 4           |
-| `Sens`    | indicateur RIB/IBAN : toujours `1` (RIB)          | 1           |
-| `RIB`     | **20 chiffres, colonne au format Texte**          | 20          |
+| `N°`      | numéro d'ordre : `1`, `2`, … (zéros ajoutés à gauche : `000001`) | 6 |
+| `RIB`     | **20 chiffres, colonne au format Texte** (IBAN refusé) | 20     |
 | `Nom`     | obligatoire                                       | 50          |
 | `Adresse` | **obligatoire**                                   | 70          |
 | `Montant` | en DA, `1500`, `1500.50` ou `1 500,50`            | 15 (centimes) |
 | `Motif`   | libellé de l'opération, **obligatoire**           | 70          |
+
+Le **mois de salaire** (MMAA dans le numéro d'ordre) et l'indicateur RIB (`1`) ne sont plus des colonnes : le mois se choisit dans l'application, indépendamment de la date de remise, et l'indicateur est constant. Les anciens fichiers à huit colonnes (`Mois`, `Sens`) restent acceptés, ces deux colonnes sont ignorées.
 
 ⚠️ Dans Excel, une colonne `RIB` au format **Nombre** perd les zéros initiaux et les derniers chiffres (Excel ne conserve que 15 chiffres significatifs). L'application refuse une cellule RIB numérique pour cette raison. Le modèle fourni force le format Texte.
 
@@ -89,8 +89,8 @@ Fins de ligne `CRLF`. Encodage ASCII.
 
 | Position | Larg. | Contenu |
 |---------:|------:|---------|
-| 1–10     | 10    | Numéro d'ordre : séquentiel `N°`(6) + `Mois` `MMAA`(4) |
-| 11       | 1     | Indicateur RIB/IBAN (`Sens`) : `1` |
+| 1–10     | 10    | Numéro d'ordre : séquentiel `N°`(6) + mois de salaire `MMAA`(4) |
+| 11       | 1     | Indicateur RIB/IBAN : `1` |
 | 12–31    | 20    | RIB du bénéficiaire |
 | 32–35    | 4     | Préfixe IBAN : blancs |
 | 36–85    | 50    | Nom |

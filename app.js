@@ -43,14 +43,16 @@ const CPA = {
     }
 };
 
-const EXCEL_COLUMNS = ["N°", "Mois", "Sens", "RIB", "Nom", "Adresse", "Montant", "Motif"];
+// Modèle 2.4 : six colonnes. Les colonnes Mois et Sens des anciens fichiers sont ignorées
+// (le mois de salaire se saisit dans l'application, l'indicateur RIB vaut toujours 1).
+const EXCEL_COLUMNS = ["N°", "RIB", "Nom", "Adresse", "Montant", "Motif"];
 
 // ==========================================
 // PARAMÈTRES SOCIÉTÉ (localStorage, jamais dans le code source)
 // ==========================================
 const SETTINGS_KEY = "cpaSettings";
 const SETTINGS_FIELDS = [
-    "compte", "societe", "reference", "dateVirement", "adresseSociete",
+    "compte", "societe", "reference", "dateVirement", "moisSalaire", "adresseSociete",
     "emailSociete", "rcSociete", "nifSociete", "artSociete", "nisSociete"
 ];
 
@@ -147,6 +149,7 @@ function resetSettings() {
     });
     document.getElementById("reference").value = "1";
     document.getElementById("dateVirement").value = todayLocalISO();
+    document.getElementById("moisSalaire").value = todayLocalISO().slice(0, 7);
     onHeaderInput();
 }
 
@@ -204,7 +207,7 @@ function onHeaderInput() {
     updateDashboard();
     if (employees.length > 0) refreshValidation();
 }
-["reference", "dateVirement", "compte", "societe", "adresseSociete"].forEach(id => {
+["reference", "dateVirement", "moisSalaire", "compte", "societe", "adresseSociete"].forEach(id => {
     document.getElementById(id).addEventListener("input", onHeaderInput);
 });
 document.getElementById("browseBtn").addEventListener("click", () => document.getElementById("excelFile").click());
@@ -237,8 +240,12 @@ document.getElementById("mainNav").addEventListener("click", e => {
 window.addEventListener("DOMContentLoaded", () => {
     document.getElementById("dateVirement").value = todayLocalISO();
     loadSettings();
-    // La date de virement n'est pas conservée d'une session à l'autre.
+    // La date de virement n'est pas conservée d'une session à l'autre ; le mois de salaire l'est
+    // (il change une fois par mois), avec le mois courant comme valeur de départ.
     document.getElementById("dateVirement").value = todayLocalISO();
+    if (!document.getElementById("moisSalaire").value) {
+        document.getElementById("moisSalaire").value = todayLocalISO().slice(0, 7);
+    }
     showView("remise");
     setEmptyState();
     setGenerateState(false);
@@ -365,6 +372,15 @@ function validateHeader() {
     const ref = Number(document.getElementById("reference").value);
     if (!Number.isInteger(ref) || ref < 1 || ref > 999) errors.push("Référence : entier entre 1 et 999.");
 
+    // Mois de salaire AAAA-MM -> MMAA dans le numéro d'ordre de chaque ligne de détail.
+    const rawMois = document.getElementById("moisSalaire").value;
+    let mois = "";
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(rawMois)) {
+        mois = rawMois.slice(5, 7) + rawMois.slice(2, 4);
+    } else {
+        errors.push("Mois de salaire : obligatoire (mois et année).");
+    }
+
     return {
         errors,
         warnings,
@@ -373,12 +389,13 @@ function validateHeader() {
             societe,
             adresse,
             date: rawDate.replaceAll("-", ""),
-            reference: String(ref).padStart(W.reference, "0")
+            reference: String(ref).padStart(W.reference, "0"),
+            mois
         }
     };
 }
 
-function validateRow(emp, lineNumber) {
+function validateRow(emp, lineNumber, mois = "") {
     const errors = [];
     const W = CPA.W;
     const err = (champ, message) => errors.push(`Ligne ${lineNumber} – ${champ} : ${message}`);
@@ -392,19 +409,14 @@ function validateRow(emp, lineNumber) {
     };
 
     const numero = digitField("N°", emp["N°"], W.numero, "N°");
-    const mois = digitField("Mois", emp["Mois"], W.mois, "Mois");
-    if (mois) {
-        const mm = Number(mois.slice(0, 2));
-        if (mm < 1 || mm > 12) err("Mois", `format MMAA attendu, mois « ${mois.slice(0, 2)} » invalide.`);
-    }
-    const sens = digitField("Sens", emp["Sens"], W.sens, "Sens");
-    if (sens && sens !== CPA.RIB_INDICATOR) {
-        err("Sens", `indicateur RIB/IBAN : seule la valeur ${CPA.RIB_INDICATOR} (RIB) est prise en charge (« ${sens} »).`);
-    }
+    const sens = CPA.RIB_INDICATOR; // virement domestique : toujours un RIB
 
     let rib = "";
+    const rawRib = String(emp["RIB"] ?? "").trim();
     if (typeof emp["RIB"] === "number") {
         err("RIB", "la cellule Excel est au format Nombre : Excel perd les zéros initiaux et les derniers chiffres. Mettez la colonne RIB au format Texte.");
+    } else if (/^[A-Za-z]{2}\d{2}/.test(rawRib)) {
+        err("RIB", `IBAN détecté (« ${rawRib} ») : le virement domestique CPA n'accepte que le RIB de ${W.rib} chiffres.`);
     } else {
         rib = digitsOf(emp["RIB"]);
         if (!new RegExp(`^\\d{${W.rib}}$`).test(rib)) {
@@ -454,7 +466,7 @@ function validateAll() {
     const agency = headerResult.header.compte.slice(3, 8);
     employees.forEach((emp, i) => {
         const lineNumber = i + 2; // ligne Excel (1 = en-tête)
-        const r = validateRow(emp, lineNumber);
+        const r = validateRow(emp, lineNumber, headerResult.header.mois);
         errors.push(...r.errors);
         rows.push(r.row);
         if (r.row.rib) {
@@ -612,8 +624,6 @@ function fillTable(list = employees) {
         <tr data-status="${status}">
             <td class="status"><span class="dot" title="${status === "ok" ? "Conforme" : status === "warning" ? "Avertissement" : "Erreur"}"></span></td>
             <td class="mono muted">${escapeHtml(emp["N°"])}</td>
-            <td class="mono">${escapeHtml(emp["Mois"])}</td>
-            <td class="mono">${escapeHtml(emp["Sens"])}</td>
             <td class="mono">${escapeHtml(emp["RIB"])}</td>
             <td class="strong">${escapeHtml(emp["Nom"])}</td>
             <td class="muted">${escapeHtml(emp["Adresse"])}</td>
@@ -797,15 +807,15 @@ function toggleTheme() {
 function downloadTemplate() {
     const ws = XLSX.utils.aoa_to_sheet([
         EXCEL_COLUMNS,
-        ["000001", "1126", "1", "00400000012345678915", "NOM PRENOM", "CITE EXEMPLE SETIF", "10000", "SALAIRE NOVEMBRE 2026"]
+        ["1", "00400000012345678915", "NOM PRENOM", "CITE EXEMPLE SETIF", "10000", "SALAIRE NOVEMBRE 2026"]
     ]);
 
-    // Colonnes N°, Mois, Sens, RIB forcées en texte pour conserver les zéros initiaux.
-    ["A", "B", "C", "D"].forEach(col => {
+    // Colonnes N° et RIB forcées en texte pour conserver les zéros initiaux.
+    ["A", "B"].forEach(col => {
         const cell = ws[col + "2"];
         if (cell) { cell.t = "s"; cell.z = "@"; }
     });
-    ws["!cols"] = [{ wch: 8 }, { wch: 6 }, { wch: 5 }, { wch: 24 }, { wch: 30 }, { wch: 40 }, { wch: 12 }, { wch: 30 }];
+    ws["!cols"] = [{ wch: 6 }, { wch: 24 }, { wch: 30 }, { wch: 40 }, { wch: 12 }, { wch: 30 }];
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "MODELE CPA");
